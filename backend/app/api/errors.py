@@ -1,7 +1,10 @@
+import sqlite3
+
 from fastapi import HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm.exc import StaleDataError
 
 
@@ -20,6 +23,12 @@ async def validation_exception_handler(_request: Request, exc: RequestValidation
             }
         },
     )
+
+
+async def database_capacity_handler(_request: Request, exc: OperationalError) -> JSONResponse:
+    if getattr(exc.orig, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+        return JSONResponse(status_code=507, content={"error": {"code": "STORAGE_FULL", "message": "存储空间已满，请清理资料后重试"}})
+    raise exc
 
 
 async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:

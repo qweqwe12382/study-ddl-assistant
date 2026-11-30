@@ -717,23 +717,22 @@ def _task_parts(text: str) -> list[SourcePart]:
 
 def _split_comma_task_boundaries(part: SourcePart) -> list[SourcePart]:
     boundaries: list[int] = []
-    cursor = 0
-    for separator in re.finditer(r"[，,]", part.text):
-        left = part.text[cursor:separator.start()]
-        right_match = re.match(r"(?:但|但是|并且?|同时|另(?:外)?)?([^，,]*)", part.text[separator.end():])
-        right = right_match.group(0) if right_match else part.text[separator.end():]
-        if re.match(r"\s*(?:现|目前)?\s*(?:延长|延后|延期|延至|改到|改为|调整到|调整为)", right):
-            continue
-        left_action = bool(_ACTION_WORD_PATTERN.search(left))
-        right_action = bool(_ACTION_WORD_PATTERN.search(right))
-        both_dated = bool(find_deadline_mentions(left) and find_deadline_mentions(right))
-        negative_then_active = bool(_NEGATED_OR_FINISHED_PATTERN.search(left) and right_action)
-        conjoined_new_deadline = bool(re.match(r"(?:并|同时|另(?:外)?)\s*(?:请)?\s*(?:在|于)?", right)) and bool(
-            find_deadline_mentions(right)
-        )
-        if right_action and (negative_then_active or (left_action and both_dated) or (left_action and conjoined_new_deadline)):
-            boundaries.append(separator.start())
-            cursor = separator.end()
+    left_action = left_dated = left_negative = False
+    start = 0
+    for match in re.finditer(r"[，,]|$", part.text):
+        clause = part.text[start:match.start()]
+        action = bool(_ACTION_WORD_PATTERN.search(clause))
+        dated = bool(_DEADLINE_PATTERN.search(clause))
+        negative = bool(_NEGATED_OR_FINISHED_PATTERN.search(clause))
+        if start and action and not re.match(r"\s*(?:现|目前)?\s*(?:延长|延后|延期|延至|改到|改为|调整到|调整为)", clause):
+            conjoined = bool(re.match(r"(?:并|同时|另)", clause))
+            if left_negative or (left_action and dated and (left_dated or conjoined)):
+                boundaries.append(start - 1)
+                left_action = left_dated = left_negative = False
+        left_action |= action
+        left_dated |= dated
+        left_negative |= negative
+        start = match.end()
     if not boundaries:
         return [SourcePart(part.text.strip(), part.start + len(part.text) - len(part.text.lstrip()), part.end - (len(part.text) - len(part.text.rstrip())))]
 
@@ -983,6 +982,7 @@ class OpenAICompatibleProvider:
             response = client.chat.completions.create(
                 model=settings.llm_model,
                 temperature=0,
+                max_tokens=4096,
                 response_format={"type": "json_object"},
                 messages=[
                     {

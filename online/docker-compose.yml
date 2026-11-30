@@ -1,5 +1,24 @@
 services:
+  data-permissions:
+    build:
+      context: ..
+      dockerfile: online/backend.Dockerfile
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    network_mode: none
+    volumes:
+      - online_data:/app/data
+    # Migrate existing root-owned Compose volumes before starting the non-root API.
+    entrypoint: ["find", "/app/data", "-xdev", "(", "-type", "f", "-o", "-type", "d", ")", "(", "!", "-uid", "10001", "-o", "!", "-gid", "10001", ")", "-exec", "chown", "--no-dereference", "10001:10001", "{}", "+"]
+    healthcheck:
+      disable: true
   api:
+    depends_on:
+      data-permissions:
+        condition: service_completed_successfully
     build:
       context: ..
       dockerfile: online/backend.Dockerfile
@@ -14,7 +33,12 @@ services:
       DEMO_MODE: "false"
     volumes:
       - online_data:/app/data
-      - ./.env:/app/.env
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 2g
+    pids_limit: 256
     expose:
       - "8000"
     restart: unless-stopped
@@ -25,8 +49,6 @@ services:
       dockerfile: online/frontend.Dockerfile
       args:
         VITE_PUBLIC_CONTACT_EMAIL: "${VITE_PUBLIC_CONTACT_EMAIL:-}"
-    env_file:
-      - .env
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS}
       TLS_EMAIL: ${TLS_EMAIL}

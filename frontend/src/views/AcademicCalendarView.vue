@@ -239,6 +239,7 @@
     <AcademicIntegrationDialog
       v-if="integrationDialogVisible"
       :semester-start="semesterStartDate"
+      :allow-njust="allowNjust"
       v-model="integrationDialogVisible"
       @synced="handleIntegrationSynced"
     />
@@ -259,7 +260,7 @@ import {
 
 import { academicCalendarApi, coursesApi, studyPreferencesApi } from '../api'
 import { editBaseline, editRequestConfig } from '../utils/editPrecondition'
-import { formatDateTime } from '../utils/format'
+import { examDateParts, formatDateTime } from '../utils/format'
 import { localReferenceDateTime } from '../utils/pasteNotice'
 import { computeCurrentWeek } from '../utils/semesterWeek'
 
@@ -292,6 +293,7 @@ const saving = ref(false)
 const deleting = ref(false)
 const error = ref('')
 const courses = ref([])
+const allowNjust = ref(false)
 const classSessions = ref([])
 const exams = ref([])
 const classDialogVisible = ref(false)
@@ -451,15 +453,6 @@ function formatExamRange(exam) {
   return `${label} – ${start.slice(0, 10) === end.slice(0, 10) ? end.slice(11, 16) : formatDateTime(exam.ends_at)}`
 }
 
-function examDateParts(value) {
-  const date = new Date(value)
-  return {
-    month: new Intl.DateTimeFormat('zh-CN', { timeZone: chinaTimeZone, month: 'short' }).format(date),
-    day: new Intl.DateTimeFormat('zh-CN', { timeZone: chinaTimeZone, day: '2-digit' }).format(date),
-    weekday: new Intl.DateTimeFormat('zh-CN', { timeZone: chinaTimeZone, weekday: 'short' }).format(date),
-  }
-}
-
 function countdownLabel(value) {
   const targetDay = Date.parse(localReferenceDateTime(new Date(value)).slice(0, 10))
   const localToday = Date.parse(localReferenceDateTime().slice(0, 10))
@@ -497,11 +490,13 @@ async function loadPage() {
       academicCalendarApi.overview(selectedWeek.value, includePastExams.value),
     ])
     if (requestId !== loadRequestId) return
-    courses.value = Array.isArray(courseRows) ? courseRows : []
-    classSessions.value = Array.isArray(overview?.class_sessions) ? overview.class_sessions : []
-    exams.value = Array.isArray(overview?.exams) ? overview.exams : []
+    courses.value = courseRows ?? []
+    allowNjust.value = overview?.njust_credentials_enabled === true
+    classSessions.value = overview?.class_sessions ?? []
+    exams.value = overview?.exams ?? []
   } catch (loadError) {
     if (requestId !== loadRequestId) return
+    allowNjust.value = false
     courses.value = []
     classSessions.value = []
     exams.value = []
@@ -621,9 +616,17 @@ async function saveExam() {
   }
 }
 
-async function removeClassSession(item) {
+function removeClassSession(item) {
+  return removeCalendarEntry(item, '课程时间', item.course_name, academicCalendarApi.removeClassSession, classDialogVisible)
+}
+
+function removeExam(item) {
+  return removeCalendarEntry(item, '考试安排', item.title, academicCalendarApi.removeExam, examDialogVisible)
+}
+
+async function removeCalendarEntry(item, kind, name, remove, dialog) {
   try {
-    await ElMessageBox.confirm(`确定从课表删除“${item.course_name}”这节课吗？`, '删除课程时间', {
+    await ElMessageBox.confirm(`确定删除“${name}”吗？`, `删除${kind}`, {
       confirmButtonText: '删除', cancelButtonText: '保留', type: 'warning',
     })
   } catch {
@@ -631,32 +634,14 @@ async function removeClassSession(item) {
   }
   deleting.value = true
   try {
-    await academicCalendarApi.removeClassSession(item.id, editRequestConfig(editBaseline(item)))
-    classDialogVisible.value = false
-    ElMessage.success('课程时间已删除')
+    await remove(item.id, editRequestConfig(editBaseline(item)))
+    dialog.value = false
+    ElMessage.success(`${kind}已删除`)
     await loadPage()
-  } catch (removeError) {
-    ElMessage.error(removeError.message)
+  } catch (err) {
+    ElMessage.error(err.message)
   } finally {
     deleting.value = false
-  }
-}
-
-async function removeExam(item) {
-  try {
-    await ElMessageBox.confirm(`确定删除“${item.title}”吗？`, '删除考试安排', {
-      confirmButtonText: '删除', cancelButtonText: '保留', type: 'warning',
-    })
-  } catch {
-    return
-  }
-  try {
-    await academicCalendarApi.removeExam(item.id, editRequestConfig(editBaseline(item)))
-    examDialogVisible.value = false
-    ElMessage.success('考试安排已删除')
-    await loadPage()
-  } catch (removeError) {
-    ElMessage.error(removeError.message)
   }
 }
 

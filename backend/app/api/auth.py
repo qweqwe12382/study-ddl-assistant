@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.auth_database import get_auth_db
 from app.config import settings
+from app.services.request_budget import refund_successful_login, reserve_requests
 from app.models.user import AccountEmailCode, User, UserSession
 from app.schemas.auth import (
     ChangePasswordRequest, ConfirmPassword, LoginRequest, RegisterRequest, RegistrationEmailRequest,
@@ -152,14 +153,17 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
 
 
 @router.post("/login", response_model=UserRead)
-def login(payload: LoginRequest, response: Response, db: Session = Depends(get_auth_db)) -> User:
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_auth_db)) -> User:
     verify_turnstile(payload.turnstile_token, "login")
+    peer = request.client.host if request.client else "unknown"
+    reservation = reserve_requests(db, [(f"login-ip:{peer}", 120), (f"login-account:{payload.email}", 12)], 300)
     user = db.scalar(select(User).where(User.email == payload.email))
     if not verify_login_password(user, payload.password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_CREDENTIALS", "message": "邮箱或密码不正确"},
         )
+    refund_successful_login(db, reservation)
     session_token, csrf_token, _session = create_session(db, user)
     _set_auth_cookies(response, session_token, csrf_token)
     return user

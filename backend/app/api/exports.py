@@ -129,6 +129,12 @@ def export_tasks_icalendar(
     )
 
 
+def _safe_csv_cell(value):
+    if isinstance(value, str) and (value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(("=", "+", "-", "@"))):
+        return "'" + value
+    return value
+
+
 @router.get("/tasks.csv")
 def export_tasks_csv(db: Session = Depends(get_db)) -> Response:
     tasks = list(
@@ -142,18 +148,17 @@ def export_tasks_csv(db: Session = Depends(get_db)) -> Response:
     writer = csv.writer(output)
     writer.writerow(["任务名称", "所属课程", "任务类型", "截止时间", "状态", "优先级", "来源资料", "备注"])
     for task in tasks:
-        writer.writerow(
-            [
-                task.name,
-                task.course.name if task.course else "",
-                task.task_type or "",
-                task.due_at.isoformat() if task.due_at else "",
-                task.status,
-                task.priority,
-                task.material.original_filename if task.material else task.source_material_name or "",
-                task.description or "",
-            ]
-        )
+        row = [
+            task.name,
+            task.course.name if task.course else "",
+            task.task_type or "",
+            task.due_at.isoformat() if task.due_at else "",
+            task.status,
+            task.priority,
+            task.material.original_filename if task.material else task.source_material_name or "",
+            task.description or "",
+        ]
+        writer.writerow(_safe_csv_cell(value) for value in row)
     # UTF-8 BOM keeps Chinese headers readable when opened directly in Excel.
     return _download(f"\ufeff{output.getvalue()}", filename="ddl-tasks.csv", media_type="text/csv; charset=utf-8")
 

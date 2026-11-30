@@ -72,6 +72,10 @@ def _workspace_session_factory(workspace_key: str) -> sessionmaker:
         @event.listens_for(workspace_engine, "connect")
         def _enable_workspace_foreign_keys(dbapi_connection, _connection_record) -> None:
             dbapi_connection.execute("PRAGMA foreign_keys=ON")
+            page_size = dbapi_connection.execute("PRAGMA page_size").fetchone()[0]
+            pages = max(1, settings.workspace_db_limit_mb * 1024 * 1024 // page_size)
+            # SQLite preserves larger existing databases and allows their pages to be reused.
+            dbapi_connection.execute(f"PRAGMA max_page_count={pages}")
 
         from app import models  # noqa: F401
 

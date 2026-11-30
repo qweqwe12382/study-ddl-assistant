@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.time import deadline_to_utc
 
+from app.schemas.material import Tag
 from app.schemas.timestamps import UtcDateTime
 
 
@@ -148,9 +149,16 @@ class ExtractionRead(ExtractionResult):
     confirmed_task_refs: list[ConfirmedExtractionTaskRef] = Field(default_factory=list)
 
 
+class ConfirmedCandidateInput(ExtractionTaskCandidate):
+    candidate_id: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=8000)
+    source_quote: str | None = Field(default=None, max_length=8000)
+    warnings: list[Tag] = Field(default_factory=list, max_length=30)
+
+
 class ExtractionConfirm(BaseModel):
     material_only: bool = False
-    tasks: list[ExtractionTaskCandidate] | None = None
+    tasks: list[ConfirmedCandidateInput] | None = Field(default=None, max_length=200)
     course_id: int | None = None
     material_type: str | None = Field(default=None, max_length=50)
-    tags: list[str] | None = None
+    tags: list[Tag] | None = Field(default=None, max_length=30)

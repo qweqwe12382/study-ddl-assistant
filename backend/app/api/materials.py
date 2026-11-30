@@ -1,15 +1,18 @@
 from datetime import datetime
 from pathlib import Path
+from threading import BoundedSemaphore
 import secrets
 import logging
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import LargeBinary, cast, func, select
+from sqlalchemy.orm import Session, defer
 
+from app.auth_database import get_auth_db
+from app.services.request_budget import reserve_requests
 from app.database import get_db
-from app.api.utils import commit_or_rollback, require_entity
+from app.api.utils import commit_or_rollback, flush_or_rollback, require_entity
 from app.models.agent import AgentEvent
 from app.models.course import Course
 from app.models.material import Material
@@ -23,6 +26,7 @@ from app.schemas.extraction import (
 )
 from app.schemas.material import MaterialManualCreate, MaterialRead, MaterialSearchRead, MaterialUpdate
 from app.config import settings
+from app.services.material_files import resolve_material_path, remove_material_file
 from app.services.file_parser import ALLOWED_FILE_TYPES, FileProcessingError, PreparedUpload, extract_text, prepare_upload
 from app.services.extraction import ExtractionError, extract_material, mark_extraction_failed, stored_result
 from app.services.agent_feedback import create_plan_delta_candidates
@@ -33,6 +37,7 @@ from app.time import LOCAL_TIMEZONE, deadline_to_utc, utc_now
 from app.services.auth import get_current_user
 
 router = APIRouter(prefix="/api/materials", tags=["materials"])
+_external_slots = BoundedSemaphore(2)
 logger = logging.getLogger("learning_assistant.materials")
 
 
@@ -44,21 +49,26 @@ def _validate_course(db: Session, course_id: int | None) -> None:
     require_entity(db, Course, course_id, code="COURSE_NOT_FOUND", message="关联课程不存在")
 
 
-def _resolve_stored_path(material: Material) -> Path | None:
-    if not material.stored_path:
-        return None
-    path = (settings.upload_dir / material.stored_path).resolve()
-    upload_root = settings.upload_dir.resolve()
-    if upload_root not in path.parents:
-        raise HTTPException(status_code=400, detail={"code": "INVALID_FILE_PATH", "message": "文件路径无效"})
-    return path
-
-
 def _stored_path(material: Material) -> Path:
-    path = _resolve_stored_path(material)
+    path = resolve_material_path(material)
     if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail={"code": "FILE_NOT_FOUND", "message": "原始文件不存在"})
     return path
+
+
+def _commit_materials_with_quota(db: Session) -> None:
+    # Flushing first holds the SQLite workspace write lock through the quota
+    # check and commit, so simultaneous writers cannot both claim the same space.
+    flush_or_rollback(db)
+    fields = (Material.extracted_text, Material.extraction_result, Material.summary, Material.tags)
+    size = func.coalesce(Material.file_size, 0)
+    for field in fields:
+        size += func.coalesce(func.length(cast(field, LargeBinary)), 0)
+    count, used = db.execute(select(func.count(Material.id), func.coalesce(func.sum(size), 0))).one()
+    if count > 2000 or used > settings.material_quota_mb * 1024 * 1024:
+        db.rollback()
+        raise HTTPException(413, detail={"code": "MATERIAL_QUOTA", "message": f"学习空间最多保存 2000 份资料、共 {settings.material_quota_mb} MB。请先删除不需要的资料。"})
+    commit_or_rollback(db)
 
 
 def _write_atomically(target: Path, content: bytes) -> None:
@@ -171,8 +181,11 @@ def list_materials(
         statement = statement.where(Material.material_type == material_type)
     if processing_status:
         statement = statement.where(Material.processing_status == processing_status)
-    materials = list(db.scalars(statement).all())
     keyword = q.strip() if q else None
+    statement = statement.options(defer(Material.extraction_result))
+    if not keyword:
+        statement = statement.options(defer(Material.extracted_text))
+    materials = db.scalars(statement.execution_options(yield_per=8))
     normalized_tag = tag.strip().casefold() if tag else None
     results: list[MaterialSearchRead] = []
     for material in materials:
@@ -200,7 +213,7 @@ def create_material(payload: MaterialManualCreate, db: Session = Depends(get_db)
         material_data["processing_status"] = "processed"
     material = Material(**material_data)
     db.add(material)
-    commit_or_rollback(db)
+    _commit_materials_with_quota(db)
     db.refresh(material)
     return material
 
@@ -210,6 +223,7 @@ def upload_policy() -> dict[str, object]:
     return {
         "max_upload_size_mb": settings.max_upload_size_mb,
         "max_upload_files": settings.max_upload_files,
+        "max_upload_batch_mb": settings.max_upload_batch_mb,
         "extensions": sorted(ALLOWED_FILE_TYPES),
     }
 
@@ -242,7 +256,7 @@ def extraction_policy() -> ExtractionPolicyRead:
 def upload_materials(
     files: list[UploadFile] = File(...),
     course_id: int | None = Form(default=None),
-    material_type: str | None = Form(default=None),
+    material_type: str | None = Form(default=None, max_length=50),
     source_time: datetime | None = Form(default=None),
     pasted_notice: bool = Form(default=False),
     notice_title: str | None = Form(default=None, max_length=120),
@@ -267,11 +281,15 @@ def upload_materials(
     prepared_files: list[PreparedUpload] = []
     existing_hashes = set(db.scalars(select(Material.content_hash).where(Material.content_hash.is_not(None))).all())
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    batch_bytes = sum(upload.size or 0 for upload in files)
+    batch_limit = settings.max_upload_batch_mb * 1024 * 1024
+    if batch_bytes > batch_limit:
+        raise HTTPException(413, detail={"code": "UPLOAD_BATCH_LIMIT", "message": f"一次上传总大小不能超过 {settings.max_upload_batch_mb} MB"})
     for upload in files:
         try:
             prepared = prepare_upload(upload.filename, upload.content_type, upload.file.read(max_bytes + 1))
         except FileProcessingError as error:
-            raise HTTPException(status_code=400, detail={"code": error.code, "message": error.message}) from error
+            raise HTTPException(status_code=429 if error.code == "PROCESSOR_BUSY" else 400, detail={"code": error.code, "message": error.message}) from error
         if prepared.content_hash in existing_hashes or any(item.content_hash == prepared.content_hash for item in prepared_files):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -312,7 +330,7 @@ def upload_materials(
                     dated_title = f"{course_name[:11]} · {dated_title}"
                 material.display_name = (notice_title or "").strip() or dated_title
             materials.append(material)
-        commit_or_rollback(db)
+        _commit_materials_with_quota(db)
     except HTTPException:
         for path in written_paths:
             path.unlink(missing_ok=True)
@@ -364,19 +382,20 @@ def retry_material(material_id: int, db: Session = Depends(get_db), if_match: st
             },
         )
     path = _stored_path(material)
-    content = path.read_bytes()
+    with path.open("rb") as source:
+        content = source.read(settings.max_upload_size_mb * 1024 * 1024 + 1)
     try:
         stored_type = Path(material.stored_path or "").suffix.lower().lstrip(".")
         prepared = prepare_upload(f"retry.{stored_type}", None, content)
     except FileProcessingError as error:
         material.processing_status = "failed"
         material.processing_error = error.message
-        commit_or_rollback(db)
+        _commit_materials_with_quota(db)
         db.refresh(material)
         return material
     _parse_and_update(material, prepared, db)
     _auto_extract_local(material)
-    commit_or_rollback(db)
+    _commit_materials_with_quota(db)
     db.refresh(material)
     return material
 
@@ -406,21 +425,31 @@ def extract_material_endpoint(
     material_id: int,
     payload: ExtractionRequest | None = None,
     db: Session = Depends(get_db),
+    auth_db: Session = Depends(get_auth_db),
+    current_user: User = Depends(get_current_user),
     if_match: str | None = Header(default=None),
 ) -> ExtractionRead:
     material = db.get(Material, material_id)
     if material is None:
         raise _not_found()
     check_edit_precondition(db, material, if_match)
+    external = bool(payload and payload.provider == "openai-compatible" and external_provider_available())
+    if external and not _external_slots.acquire(blocking=False):
+        raise HTTPException(429, detail={"code": "LLM_BUSY", "message": "外部识别正在处理其他请求，请稍后重试"}, headers={"Retry-After": "5"})
     try:
+        if external:
+            reserve_requests(auth_db, [(f"llm:{current_user.workspace_key}", 20), ("llm-global", 200)], 86400)
         extract_material(material, payload.provider if payload else None)
     except ExtractionError as error:
         if error.code != "EXTRACTION_ALREADY_CONFIRMED":
             mark_extraction_failed(material, error)
-            commit_or_rollback(db)
+            _commit_materials_with_quota(db)
         status_code = 409 if error.code == "EXTRACTION_ALREADY_CONFIRMED" else 422
         raise HTTPException(status_code=status_code, detail={"code": error.code, "message": error.message}) from error
-    commit_or_rollback(db)
+    finally:
+        if external:
+            _external_slots.release()
+    _commit_materials_with_quota(db)
     db.refresh(material)
     return _extraction_response(material)
 
@@ -541,7 +570,7 @@ def confirm_extraction(material_id: int, payload: ExtractionConfirm, db: Session
         payload={"batch_id": batch_id, "confirmed_task_count": len(created)},
     ))
     try:
-        commit_or_rollback(db)
+        _commit_materials_with_quota(db)
     except HTTPException as error:
         if isinstance(error.detail, dict) and error.detail.get("code") == "DATABASE_CONSTRAINT_ERROR":
             raise HTTPException(status_code=409, detail={"code": "EXTRACTION_ALREADY_CONFIRMED", "message": "该批次的任务已经确认过"}) from error
@@ -590,7 +619,7 @@ def update_material(material_id: int, payload: MaterialUpdate, db: Session = Dep
         changes["extracted_at"] = None
     for field, value in changes.items():
         setattr(material, field, value)
-    commit_or_rollback(db)
+    _commit_materials_with_quota(db)
     db.refresh(material)
     return material
 
@@ -601,14 +630,10 @@ def delete_material(material_id: int, db: Session = Depends(get_db), if_match: s
     if material is None:
         raise _not_found()
     check_edit_precondition(db, material, if_match)
-    stored_path = _resolve_stored_path(material)
+    stored_path = resolve_material_path(material)
     for task in material.tasks:
         task.material_id = None
         task.source_material_name = material.label
     db.delete(material)
     commit_or_rollback(db)
-    if stored_path and stored_path.is_file():
-        try:
-            stored_path.unlink()
-        except OSError:
-            logger.warning("Failed to remove stored material file: %s", stored_path, exc_info=True)
+    remove_material_file(stored_path)

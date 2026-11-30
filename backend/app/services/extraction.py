@@ -6,9 +6,11 @@ from datetime import date, datetime, time
 from typing import Any
 from uuid import uuid4
 
+from app.config import settings
+from app.services.material_worker import WorkerError, run_worker
 from app.models.material import Material
 from app.schemas.extraction import ExtractionResult, ExtractionTaskCandidate
-from app.services.llm_provider import ProviderError, get_provider, parse_deadline_text, parse_iso_datetime
+from app.services.llm_provider import LLMProvider, ProviderError, get_provider, parse_deadline_text, parse_iso_datetime
 from app.services.material_intent import describe_material, is_learning_activity
 from app.time import as_local, deadline_to_utc, utc_now
 
@@ -26,9 +28,37 @@ def extract_material(material: Material, provider_name: str | None = None) -> tu
     if material.processing_status != "processed" or not (material.extracted_text or "").strip():
         raise ExtractionError("EXTRACTION_SOURCE_UNAVAILABLE", "资料尚未成功解析出正文，无法进行 AI 抽取")
 
+    max_chars = 30_000 if provider_name == "openai-compatible" else 64_000
+    if len(material.extracted_text) > max_chars:
+        raise ExtractionError("EXTRACTION_TEXT_LIMIT", f"正文超过 {max_chars} 字符，已保留原文。请选取相关段落再识别，或手动添加任务。")
+
     try:
         provider = get_provider(provider_name) if provider_name else get_provider()
-        material.extraction_provider = provider.name
+    except ProviderError as exc:
+        raise ExtractionError(exc.code, exc.message) from exc
+    name = material.extraction_provider = provider.name
+    if name == "local-rules" and settings.app_env.lower() == "production":
+        payload = {
+            "extracted_text": material.extracted_text,
+            "original_filename": material.original_filename,
+            "source_time": material.source_time.isoformat() if material.source_time else None,
+        }
+        try:
+            result = ExtractionResult.model_validate(run_worker("rules", "text", json.dumps(payload).encode()))
+        except WorkerError as exc:
+            raise ExtractionError(exc.code, exc.message) from exc
+    else:
+        result = _compute_result(material, provider)
+    material.extraction_status = "needs_review" if result.needs_review else "ready"
+    material.extraction_result = result.model_dump(mode="json")
+    material.extraction_provider = name
+    material.extraction_error = None
+    material.extracted_at = utc_now()
+    return result, name
+
+
+def _compute_result(material: Material, provider: LLMProvider) -> ExtractionResult:
+    try:
         raw = provider.extract(material.extracted_text or "", material.original_filename)
         if isinstance(raw, str):
             raw = json.loads(raw)
@@ -38,20 +68,13 @@ def extract_material(material: Material, provider_name: str | None = None) -> tu
         # In particular, do not retain a model/provider's claimed source,
         # explanation, URL, or quote in the persisted result.
         result = _normalize_result(raw, material, provider_name=provider.name)
-        result = result.model_copy(update={"batch_id": uuid4().hex})
+        return result.model_copy(update={"batch_id": uuid4().hex})
     except ExtractionError:
         raise
     except ProviderError as error:
         raise ExtractionError(error.code, error.message) from error
     except (json.JSONDecodeError, TypeError, ValueError, OverflowError) as error:
         raise ExtractionError("INVALID_PROVIDER_JSON", "抽取结果无法通过 JSON 结构校验") from error
-
-    material.extraction_status = "needs_review" if result.needs_review else "ready"
-    material.extraction_result = result.model_dump(mode="json")
-    material.extraction_provider = provider.name
-    material.extraction_error = None
-    material.extracted_at = utc_now()
-    return result, provider.name
 
 
 def mark_extraction_failed(material: Material, error: ExtractionError) -> None:

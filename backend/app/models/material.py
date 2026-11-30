@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import BigInteger, JSON, DateTime, ForeignKey, String, Text, event
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, column_property
 
 from app.database import Base
 from app.services.source_identity import new_navigation_key, prevent_navigation_key_change
@@ -25,6 +25,7 @@ class Material(Base):
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True, unique=True)
     material_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    has_extracted_text = column_property(extracted_text.is_not(None) & (extracted_text != ""))
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     source_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

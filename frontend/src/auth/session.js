@@ -2,7 +2,8 @@ import { reactive } from 'vue'
 
 import { authApi } from '../api'
 
-export const demoSpaceEnabled = import.meta.env.VITE_ENABLE_DEMO_SPACE !== 'false'
+const demoFlag = import.meta.env.VITE_ENABLE_DEMO_SPACE
+export const demoSpaceEnabled = demoFlag === 'true' || (import.meta.env.DEV && demoFlag !== 'false')
 
 export const authSession = reactive({
   status: 'unknown',

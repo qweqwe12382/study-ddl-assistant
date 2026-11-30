@@ -241,6 +241,7 @@ function stageTone(material) {
 }
 
 function hasText(material) {
+  if (typeof material?.has_extracted_text === 'boolean') return material.has_extracted_text
   return typeof material?.extracted_text === 'string' && material.extracted_text.trim().length > 0
 }
 

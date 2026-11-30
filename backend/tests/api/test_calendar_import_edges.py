@@ -284,6 +284,8 @@ def test_school_empty_preview_keeps_warning_and_closes_session(client, monkeypat
         def close(self):
             self.closed = True
     session = Session()
+    from dataclasses import replace
+    monkeypatch.setattr(calendar_api, "settings", replace(calendar_api.settings, app_env="test", local_njust_enabled=True))
     monkeypatch.setattr(calendar_api.njust_session_store, "consume", lambda *_: (session, "test"))
     monkeypatch.setattr(calendar_api, "fetch_njust_pages", lambda *_args, **_kwargs: (_schedule_html("周次待定"), ""))
     response = client.post("/api/academic-calendar/integrations/njust/preview", json={

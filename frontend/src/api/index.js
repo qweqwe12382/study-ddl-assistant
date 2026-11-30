@@ -51,6 +51,7 @@ export const materialsApi = {
     )
     return http.get('/materials', { params })
   },
+  get: (id) => http.get(`/materials/${id}`),
   uploadPolicy: () => http.get('/materials/upload-policy'),
   create: (payload) => http.post('/materials', payload),
   upload: (files, courseId = null, materialType = null, sourceTime = null, notice = null) => {

@@ -8,14 +8,16 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.api import academic_calendar, agent, auth, courses, dashboard, deadline_radar, exports, health, materials, reset, study_plans, study_preferences, tasks
 from app.auth_database import init_auth_db
-from app.api.errors import http_exception_handler, stale_data_exception_handler, validation_exception_handler
+from app.api.errors import database_capacity_handler, http_exception_handler, stale_data_exception_handler, validation_exception_handler
 from app.config import ensure_runtime_directories, settings
 from app.database import SessionLocal, init_db
 from app.services.demo_data import ensure_demo_data
+from app.request_limits import RequestBodyLimit
 from app.services.auth import get_current_user
 
 
@@ -44,6 +46,7 @@ app = FastAPI(
     title="学伴管家 API",
     description="学习 DDL 与资料管理智能体后端服务",
     version="0.1.0",
+    openapi_url=None if settings.app_env.lower() == "production" else "/openapi.json",
     lifespan=lifespan,
 )
 
@@ -57,6 +60,7 @@ app.add_middleware(
 
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
+app.add_exception_handler(OperationalError, database_capacity_handler)
 app.add_exception_handler(StaleDataError, stale_data_exception_handler)
 
 
@@ -71,6 +75,9 @@ async def request_logging_middleware(request: Request, call_next):
         logger.exception("request_failed request_id=%s method=%s path=%s", request_id, request.method, request.url.path)
         raise
     duration_ms = (perf_counter() - started) * 1000
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Request-ID"] = request_id
     if request.url.path.startswith("/api/academic-calendar/integrations/njust"):
         response.headers["Cache-Control"] = "no-store, max-age=0"
@@ -97,6 +104,8 @@ async def unhandled_exception_handler(_request: Request, _exc: Exception) -> JSO
         content={"error": {"code": "INTERNAL_ERROR", "message": "服务器内部错误，请稍后重试"}},
     )
 
+
+app.add_middleware(RequestBodyLimit)
 
 app.include_router(health.router)
 app.include_router(auth.router)

@@ -449,6 +449,21 @@ def test_session_cannot_be_created_from_a_password_verified_before_a_change(auth
         dependency.close()
 
 
+def test_login_budget_refunds_success_and_limits_failures(auth_client, monkeypatch):
+    from app.api import auth
+    from app.services.request_budget import reserve_requests
+
+    monkeypatch.setattr(auth, "reserve_requests", lambda db, limits, seconds:
+                        reserve_requests(db, [(key, 1) for key, _ in limits], seconds))
+    credentials = {"email": "login-budget@example.com", "password": "correct123"}
+    auth_client.post("/api/auth/register", json={**credentials, "display_name": "预算测试"}).raise_for_status()
+    for _ in range(2):
+        assert auth_client.post("/api/auth/login", json=credentials).status_code == 200
+    assert auth_client.post("/api/auth/login", json={**credentials, "password": "incorrect"}).status_code == 401
+    limited = auth_client.post("/api/auth/login", json=credentials)
+    assert limited.status_code == 429 and int(limited.headers["Retry-After"]) > 0
+
+
 def test_duplicate_email_is_rejected(auth_client: TestClient):
     payload = {"display_name": "林同学", "email": "lin@example.com", "password": "study2026"}
     assert auth_client.post("/api/auth/register", json=payload).status_code == 201

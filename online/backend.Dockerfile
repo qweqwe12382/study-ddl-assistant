@@ -12,7 +12,10 @@ RUN python -m pip install --upgrade pip \
 
 COPY backend /app/backend
 
-RUN mkdir -p /app/data/uploads
+RUN groupadd --gid 10001 study && useradd --uid 10001 --gid study --no-create-home study \
+    && mkdir -p /app/data/uploads /app/data/users /app/data/demo \
+    && chown -R study:study /app/data
+USER study
 
 EXPOSE 8000
 

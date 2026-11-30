@@ -1,15 +1,15 @@
 <template>
   <el-form label-position="top" @submit.prevent="previewCalendar">
     <div class="local-route" aria-label="数据流向">
-      <span>本机</span><b aria-hidden="true">→</b><span>南理工教务</span>
-      <strong>同步结果只保存在本机</strong>
+      <span>学伴管家后端</span><b aria-hidden="true">→</b><span>南理工教务</span>
+      <strong>确认后保存到当前学习空间</strong>
     </div>
     <div class="njust-form-grid">
       <el-form-item label="学号" required>
-        <el-input v-model="form.username" maxlength="64" autocomplete="username" placeholder="仅用于本次教务登录" />
+        <el-input v-model="form.username" maxlength="64" autocomplete="off" placeholder="仅用于本次教务登录" />
       </el-form-item>
       <el-form-item label="教务密码" required>
-        <el-input v-model="form.password" type="password" maxlength="128" autocomplete="current-password" show-password placeholder="用后立即清除" />
+        <el-input v-model="form.password" type="password" maxlength="128" autocomplete="off" show-password placeholder="用后立即清除" />
       </el-form-item>
       <el-form-item label="学期" required>
         <el-input v-model="form.term" maxlength="11" placeholder="2026-2027-1" />
@@ -33,7 +33,7 @@
     <div class="transport-warning">
       <strong>安全提示</strong>
       <p>{{ transportWarning }}</p>
-      <el-checkbox v-model="form.acknowledge_insecure_transport">我已了解 HTTP 传输风险，并确认当前使用可信网络</el-checkbox>
+      <el-checkbox v-model="form.acknowledge_insecure_transport">我已了解后端代为登录时的明文传输和日志风险</el-checkbox>
     </div>
     <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
     <div class="integration-actions">
@@ -57,7 +57,7 @@ const captchaLoading = ref(false)
 const captchaImage = ref('')
 const captchaSessionId = ref('')
 const formError = ref('')
-const transportWarning = ref('南理工旧教务接口使用 HTTP；账号密码在本机到学校服务器之间可能不是加密传输。仅建议在可信校园网或学校 VPN 中使用。')
+const transportWarning = ref('运行学伴管家的后端会通过明文 HTTP 代为登录学校，学号和密码可能出现在学校的访问日志中。')
 
 function defaultForm() {
   const now = new Date()

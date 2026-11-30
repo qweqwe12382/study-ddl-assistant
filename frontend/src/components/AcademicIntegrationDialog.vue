@@ -3,7 +3,7 @@
     <div class="integration-contract" :class="{ 'is-njust': sourceMode === 'njust' }">
       <span class="contract-mark" aria-hidden="true">{{ sourceMode === 'njust' ? '本机' : '只读' }}</span>
       <div>
-        <strong>{{ sourceMode === 'njust' ? '本机直连南理工，确认后才保存课表' : '读取教务日历，确认后才写入' }}</strong>
+        <strong>{{ sourceMode === 'njust' ? '由本地部署的后端登录南理工教务' : '读取教务日历，确认后才写入' }}</strong>
         <p v-if="sourceMode === 'njust'">账号、密码和教务会话只在本次请求中临时使用；不会写入数据库、浏览器存储，也不会经过第三方解析服务。</p>
         <p v-else>只接收教务系统导出的 iCalendar（.ics）文件，不收集账号或密码，也不会自动删除本地日程。</p>
       </div>
@@ -16,7 +16,7 @@
         <li><span>3</span>确认导入</li>
       </ol>
 
-      <div class="source-switch" aria-label="选择接入方式">
+      <div v-if="allowNjust" class="source-switch" aria-label="选择接入方式">
         <button type="button" :class="{ 'is-active': sourceMode === 'njust' }" :aria-pressed="sourceMode === 'njust'" @click="setSourceMode('njust')">
           <span class="source-badge">NJUST</span>
           <span><strong>南京理工大学</strong><small>使用教务账号读取课表与考试</small></span>
@@ -110,7 +110,7 @@
         <el-button @click="stage = 'configure'">返回修改</el-button>
         <span class="action-spacer"></span>
         <span class="selection-count">已选 {{ selectedItems.length }} 项</span>
-        <el-button type="primary" :disabled="!selectedItems.length" :loading="loading" @click="syncCalendar">确认导入到本地</el-button>
+        <el-button type="primary" :disabled="!selectedItems.length" :loading="loading" @click="syncCalendar">确认导入到学习空间</el-button>
       </div>
     </div>
 
@@ -121,7 +121,7 @@
         <li class="is-active"><span>3</span>确认导入</li>
       </ol>
       <div class="result-mark" aria-hidden="true">✓</div>
-       <strong>课表与考试已导入本地</strong>
+       <strong>课表与考试已导入学习空间</strong>
       <p>新增 {{ result.created }} 项，更新 {{ result.updated }} 项，无变化 {{ result.unchanged }} 项<template v-if="result.removed">，移除旧日程 {{ result.removed }} 项</template>。</p>
       <div v-if="result.skipped" class="result-conflicts">
         <strong>{{ result.skipped }} 项需要人工处理</strong>
@@ -144,10 +144,11 @@ import { computeCurrentWeek } from '../utils/semesterWeek'
 
 const NjustAcademicConnectForm = defineAsyncComponent(() => import('./NjustAcademicConnectForm.vue'))
 
-const props = defineProps({ modelValue: { type: Boolean, default: false }, semesterStart: { type: String, default: '' } })
+const props = defineProps({ allowNjust: Boolean, modelValue: { type: Boolean, default: false }, semesterStart: { type: String, default: '' } })
 const emit = defineEmits(['update:modelValue', 'synced'])
 const visible = computed({ get: () => props.modelValue, set: (value) => emit('update:modelValue', value) })
-const sourceMode = ref('njust')
+const sourceMode = ref('ical')
+watch(() => props.allowNjust, (allowed) => { if (!allowed) sourceMode.value = 'ical' })
 const form = reactive(defaultForm())
 const njustSemesterStart = ref('')
 const stage = ref('configure')

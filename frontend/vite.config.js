@@ -7,6 +7,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (id.includes('/node_modules/axios/')) return 'http-client'
           if (id.includes('/node_modules/dayjs/')) return 'calendar-locale'
         },
       },

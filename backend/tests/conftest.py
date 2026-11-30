@@ -19,6 +19,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.auth_database import AuthBase, get_auth_db
 from app.database import Base, get_db, get_system_db
 from app.config import settings
 from app.main import app
@@ -64,6 +65,7 @@ def client() -> Generator[TestClient, None, None]:
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
     Base.metadata.create_all(bind=test_engine)
+    AuthBase.metadata.create_all(bind=test_engine)
     testing_session = sessionmaker(bind=test_engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
     def override_get_db() -> Generator[Session, None, None]:
@@ -73,6 +75,7 @@ def client() -> Generator[TestClient, None, None]:
         finally:
             db.close()
 
+    app.dependency_overrides[get_auth_db] = override_get_db
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_system_db] = override_get_db
     app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(

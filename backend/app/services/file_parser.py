@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 from io import BytesIO
+from math import ceil, isfinite
 from pathlib import Path
 from threading import Lock
 import zipfile
@@ -12,7 +13,8 @@ import zipfile
 import fitz
 from docx import Document
 
-from app.config import settings
+from app.config import MAX_TEXT_CHARS, settings
+from app.services.material_worker import WorkerError, run_worker
 
 
 ALLOWED_FILE_TYPES: dict[str, set[str]] = {
@@ -31,9 +33,10 @@ ALLOWED_FILE_TYPES: dict[str, set[str]] = {
     "webp": {"image/webp"},
 }
 GENERIC_MIME_TYPES = {"", "application/octet-stream"}
-IMAGE_TYPES = {"png", "jpg", "jpeg", "gif", "bmp", "webp"}
+IMAGE_FORMATS = {"png": "PNG", "jpg": "JPEG", "jpeg": "JPEG", "gif": "GIF", "bmp": "BMP", "webp": "WEBP"}
 MAX_IMAGE_PIXELS = 25_000_000
 MAX_PDF_OCR_PAGES = 20
+MAX_PDF_OCR_PIXELS = 80_000_000
 _OCR_LOCK = Lock()
 
 
@@ -78,7 +81,13 @@ def prepare_upload(filename: str | None, content_type: str | None, content: byte
     normalized_mime = (content_type or "").lower().split(";", 1)[0].strip()
     if normalized_mime not in GENERIC_MIME_TYPES and normalized_mime not in ALLOWED_FILE_TYPES[suffix]:
         raise FileProcessingError("MIME_TYPE_MISMATCH", "文件扩展名与 MIME 类型不匹配")
-    _validate_signature(suffix, content)
+    if settings.app_env.lower() == "production" and suffix in {*IMAGE_FORMATS, "docx"}:
+        try:
+            run_worker("validate", suffix, content)
+        except WorkerError as exc:
+            raise FileProcessingError(exc.code, exc.message) from exc
+    else:
+        _validate_signature(suffix, content)
 
     import hashlib
 
@@ -105,11 +114,11 @@ def _validate_signature(file_type: str, content: bytes) -> None:
                     raise FileProcessingError("FILE_TOO_LARGE", "DOCX 解压后的内容过大")
         except zipfile.BadZipFile as exc:
             raise FileProcessingError("CORRUPTED_FILE", "文件不是有效的 DOCX") from exc
-    if file_type in IMAGE_TYPES:
+    if file_type in IMAGE_FORMATS:
         try:
             from PIL import Image
 
-            with Image.open(BytesIO(content)) as image:
+            with Image.open(BytesIO(content), formats=[IMAGE_FORMATS[file_type]]) as image:
                 if image.width * image.height > MAX_IMAGE_PIXELS:
                     raise FileProcessingError("IMAGE_TOO_LARGE", "图片分辨率过大，无法安全处理")
                 image.verify()
@@ -120,6 +129,18 @@ def _validate_signature(file_type: str, content: bytes) -> None:
 
 
 def extract_text(file_type: str, content: bytes) -> str:
+    if settings.app_env.lower() == "production":
+        try:
+            return run_worker("parse", file_type, content)
+        except WorkerError as exc:
+            raise FileProcessingError(exc.code, exc.message) from exc
+    text = _extract_text(file_type, content)
+    if len(text) > MAX_TEXT_CHARS:
+        raise FileProcessingError("TEXT_TOO_LONG", "资料正文过长，请拆分文件")
+    return text
+
+
+def _extract_text(file_type: str, content: bytes) -> str:
     try:
         if file_type in {"txt", "md"}:
             return _decode_text(content)
@@ -127,7 +148,7 @@ def extract_text(file_type: str, content: bytes) -> str:
             return _extract_pdf(content)
         if file_type == "docx":
             return _extract_docx(content)
-        if file_type in IMAGE_TYPES:
+        if file_type in IMAGE_FORMATS:
             return _extract_image_ocr(content)
     except FileProcessingError:
         raise
@@ -159,7 +180,16 @@ def _extract_pdf(content: bytes) -> str:
     except Exception as exc:
         raise FileProcessingError("CORRUPTED_FILE", "PDF 文件损坏或无法打开") from exc
     try:
-        chunks = [page.get_text("text").strip() for page in document]
+        if len(document) > 2000:
+            raise FileProcessingError("PDF_PAGE_LIMIT", "PDF 超过 2000 页，请拆分文件")
+        chunks = []
+        text_length = 0
+        for page in document:
+            chunk = page.get_text("text").strip()
+            text_length += len(chunk) + 1
+            if text_length > MAX_TEXT_CHARS:
+                raise FileProcessingError("TEXT_TOO_LONG", "PDF 正文过长，请拆分文件")
+            chunks.append(chunk)
         ocr_page_indexes = [index for index, text in enumerate(chunks) if not text]
         if len(ocr_page_indexes) > MAX_PDF_OCR_PAGES:
             raise FileProcessingError(
@@ -167,9 +197,20 @@ def _extract_pdf(content: bytes) -> str:
                 f"PDF 中有 {len(ocr_page_indexes)} 页需要 OCR，暂只支持不超过 {MAX_PDF_OCR_PAGES} 页；请拆分文件后重试",
             )
 
+        matrix = fitz.Matrix(2, 2)
+        total_pixels = 0
+        for index in ocr_page_indexes:
+            rect = document[index].rect * matrix
+            if rect.is_empty or not all(isfinite(n) and 0 < n <= 16_384 for n in (rect.width, rect.height)):
+                raise FileProcessingError("PDF_PAGE_SIZE", f"PDF 第 {index + 1} 页尺寸过大或无效，请调整页面尺寸")
+            pixels = ceil(rect.width) * ceil(rect.height)
+            total_pixels += pixels
+            if pixels > MAX_IMAGE_PIXELS or total_pixels > MAX_PDF_OCR_PIXELS:
+                raise FileProcessingError("PDF_PIXEL_LIMIT", f"PDF 第 {index + 1} 页超出识别像素预算，请缩小或拆分文件")
+
         for index in ocr_page_indexes:
             try:
-                pixmap = document[index].get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+                pixmap = document[index].get_pixmap(matrix=matrix, alpha=False)
                 ocr_text = _extract_image_ocr(pixmap.tobytes("png"))
                 if not ocr_text.strip():
                     raise FileProcessingError("OCR_NO_TEXT", "没有识别到文字，请上传更清晰的页面")
@@ -182,6 +223,9 @@ def _extract_pdf(content: bytes) -> str:
                     "OCR_FAILED", f"PDF 第 {index + 1} 页无法完成 OCR；原文件已保留，请重试或手动补充正文",
                 ) from error
             chunks[index] = ocr_text.strip()
+            text_length += len(chunks[index])
+            if text_length > MAX_TEXT_CHARS:
+                raise FileProcessingError("TEXT_TOO_LONG", "PDF 正文过长，请拆分文件")
         text = "\n".join(chunks).strip()
     finally:
         document.close()

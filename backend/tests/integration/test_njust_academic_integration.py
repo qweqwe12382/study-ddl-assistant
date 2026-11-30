@@ -71,6 +71,8 @@ def test_njust_parser_uses_data_list_week_hints_and_official_section_times():
 
 
 def test_njust_api_is_one_shot_no_store_and_never_reflects_credentials(client, monkeypatch):
+    from dataclasses import replace
+    monkeypatch.setattr(academic_calendar_api, "settings", replace(academic_calendar_api.settings, app_env="test", local_njust_enabled=True))
     session_id = "a" * 43
     monkeypatch.setattr(
         academic_calendar_api.njust_session_store,
@@ -165,9 +167,12 @@ class _QueueSession:
         return self._responses.pop(0)
 
     def get(self, _url, **_kwargs):
-        return self._next()
+        pytest.fail("Login and timetable retrieval use POST forms")
 
-    def post(self, _url, **_kwargs):
+    def post(self, url, **kwargs):
+        if url in {njust_service.NJUST_DIRECT_LOGIN_URL, njust_service.NJUST_PORTAL_LOGIN_URL}:
+            assert "PASSWORD" in kwargs["data"] and "params" not in kwargs
+            assert kwargs["allow_redirects"] is False
         return self._next()
 
     def close(self):
@@ -179,7 +184,7 @@ def test_captcha_prefers_direct_login_and_falls_back_to_portal(monkeypatch):
 
     def fake_captcha_response(_session, strategy):
         attempted.append(strategy)
-        if strategy == "direct_get":
+        if strategy == "direct_post":
             raise njust_service.requests.ConnectionError("9080 unreachable")
         return _FakeResponse(200, "")
 
@@ -191,7 +196,7 @@ def test_captcha_prefers_direct_login_and_falls_back_to_portal(monkeypatch):
     )
     store = njust_service.NjustSessionStore()
     session_id, data_uri = store.create("owner-key")
-    assert attempted == ["direct_get", "portal_post"]
+    assert attempted == ["direct_post", "portal_post"]
     assert data_uri == f"data:image/png;base64,{b64encode(b'png-bytes').decode()}"
     store.discard(session_id, "owner-key")
 
@@ -219,7 +224,7 @@ def test_fetch_direct_login_returns_schedule_pages():
         _FakeResponse(200, ""),
     ])
     schedule_text, exams_text = njust_service.fetch_njust_pages(
-        session, strategy="direct_get", username="123456789",
+        session, strategy="direct_post", username="123456789",
         password="secret", captcha="AB12", term="2026-2027-1",
     )
     assert "kbtable" in schedule_text and exams_text == ""

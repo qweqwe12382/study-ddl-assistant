@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.course import Course
+from app.services.material_files import resolve_material_path, remove_material_file
 from app.schemas.course import CourseCreate, CourseRead, CourseUpdate
 from app.api.utils import commit_or_rollback
 
@@ -53,5 +54,8 @@ def delete_course(course_id: int, db: Session = Depends(get_db)) -> None:
     course = db.get(Course, course_id)
     if course is None:
         raise _not_found()
+    stored_paths = [resolve_material_path(material) for material in course.materials]
     db.delete(course)
     commit_or_rollback(db)
+    for path in stored_paths:
+        remove_material_file(path)

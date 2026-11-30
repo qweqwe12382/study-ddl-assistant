@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.utils import commit_or_rollback, require_entity
+from app.config import settings
 from app.database import get_db
 from app.models.academic_calendar import AcademicCalendarSyncLink, ClassSession, Exam
 from app.models.course import Course
@@ -276,6 +277,7 @@ def overview(
 ) -> AcademicCalendarOverview:
     return AcademicCalendarOverview(
         week=week,
+        njust_credentials_enabled=settings.allow_njust_credentials,
         class_sessions=_list_classes(db, week),
         exams=_list_exams(db, include_past_exams),
     )
@@ -309,6 +311,11 @@ def _no_store(response: Response) -> None:
     response.headers["Pragma"] = "no-cache"
 
 
+def _require_local_njust() -> None:
+    if not settings.allow_njust_credentials:
+        raise HTTPException(404, detail={"code": "NJUST_DISABLED", "message": "本站仅支持导入教务日历文件"})
+
+
 def _raise_njust_error(exc: NjustAcademicError) -> None:
     raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from None
 
@@ -318,6 +325,7 @@ def create_njust_captcha(
     response: Response,
     current_user: User = Depends(get_current_user),
 ) -> NjustCaptchaResponse:
+    _require_local_njust()
     _no_store(response)
     try:
         session_id, image_data_uri = njust_session_store.create(current_user.workspace_key)
@@ -327,7 +335,7 @@ def create_njust_captcha(
         session_id=session_id,
         image_data_uri=image_data_uri,
         expires_in_seconds=SESSION_TTL_SECONDS,
-        transport_warning="南理工旧教务接口使用 HTTP；仅建议在可信校园网或学校 VPN 中使用。",
+        transport_warning="运行学伴管家的后端会通过明文 HTTP 代为登录学校，学号和密码可能出现在学校的访问日志中。",
     )
 
 
@@ -337,6 +345,7 @@ def discard_njust_session(
     response: Response,
     current_user: User = Depends(get_current_user),
 ) -> None:
+    _require_local_njust()
     _no_store(response)
     njust_session_store.discard(session_id, current_user.workspace_key)
 
@@ -347,6 +356,7 @@ def preview_njust_academic_calendar(
     response: Response,
     current_user: User = Depends(get_current_user),
 ) -> AcademicCalendarPreviewResponse:
+    _require_local_njust()
     _no_store(response)
     try:
         session, strategy = njust_session_store.consume(payload.session_id, current_user.workspace_key)

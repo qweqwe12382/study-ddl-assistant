@@ -25,7 +25,7 @@
       <div class="material-result-heading"><div><strong>已保存 {{ recentUploaded.length }} 份资料</strong><p>内容已保留，核对后即可继续学习。</p></div><el-button link @click="recentUploaded = []">收起</el-button></div>
       <div v-for="material in recentUploaded" :key="material.navigation_key" class="material-result-row">
         <span>{{ materialLabel(material) }}</span>
-        <div><el-button link @click="openDetail(material)">查看内容</el-button><el-button v-if="material.extracted_text" link type="primary" @click="openExtraction(material)">核对结果</el-button><el-button v-else link type="warning" @click="openEdit(material)">补充正文</el-button></div>
+        <div><el-button link @click="openDetail(material)">查看内容</el-button><el-button v-if="material.has_extracted_text ?? material.extracted_text" link type="primary" @click="openExtraction(material)">核对结果</el-button><el-button v-else link type="warning" @click="openEdit(material)">补充正文</el-button></div>
       </div>
     </section>
 
@@ -118,7 +118,7 @@
           </dl>
           <p v-for="snippet in material.match_snippets || []" :key="snippet" class="match-snippet">{{ snippet }}</p>
           <div class="material-mobile-actions" role="group" :aria-label="`${material.original_filename} 的操作`">
-            <el-button v-if="material.processing_status === 'processed' && material.extracted_text" class="material-mobile-primary" type="primary" plain :aria-label="`${extractionActionLabel(material)}：${material.original_filename}`" @click="openExtraction(material)">{{ extractionActionLabel(material) }}</el-button>
+            <el-button v-if="material.processing_status === 'processed' && (material.has_extracted_text ?? material.extracted_text)" class="material-mobile-primary" type="primary" plain :aria-label="`${extractionActionLabel(material)}：${material.original_filename}`" @click="openExtraction(material)">{{ extractionActionLabel(material) }}</el-button>
             <el-button v-if="material.processing_status === 'failed'" class="material-mobile-primary" type="warning" plain :loading="retryingMaterialIds.includes(material.id)" :disabled="retryingMaterialIds.includes(material.id)" :aria-label="`重试解析资料：${material.original_filename}`" @click="retryMaterial(material)">重试解析</el-button>
             <el-button :aria-label="`查看资料详情：${material.original_filename}`" @click="openDetail(material)">查看详情</el-button>
             <el-button v-if="material.stored_path" :aria-label="`下载原文件：${material.original_filename}`" @click="downloadMaterial(material)">下载原文件</el-button>
@@ -158,7 +158,7 @@
           <el-table-column label="操作" width="280" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" :aria-label="`查看资料详情：${row.original_filename}`" @click="openDetail(row)">详情</el-button>
-              <el-button v-if="row.processing_status === 'processed' && row.extracted_text" link type="success" :aria-label="`${extractionActionLabel(row)}：${row.original_filename}`" @click="openExtraction(row)">{{ extractionActionLabel(row) }}</el-button>
+              <el-button v-if="row.processing_status === 'processed' && (row.has_extracted_text ?? row.extracted_text)" link type="success" :aria-label="`${extractionActionLabel(row)}：${row.original_filename}`" @click="openExtraction(row)">{{ extractionActionLabel(row) }}</el-button>
               <el-button v-if="row.processing_status === 'failed'" link type="warning" :loading="retryingMaterialIds.includes(row.id)" :disabled="retryingMaterialIds.includes(row.id)" :aria-label="`重试解析资料：${row.original_filename}`" @click="retryMaterial(row)">重试</el-button>
               <el-button link type="primary" :aria-label="`编辑资料：${row.original_filename}`" @click="openEdit(row)">编辑</el-button>
               <el-button link type="danger" :aria-label="`删除资料：${row.original_filename}`" @click="removeMaterial(row)">删除</el-button>
@@ -199,7 +199,7 @@
           <el-upload v-model:file-list="uploadFileList" drag multiple :auto-upload="false" :limit="uploadPolicy.max_upload_files" :before-upload="validateUploadFile" :on-exceed="handleUploadExceed" :disabled="uploading" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.gif,.bmp,.webp">
             <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
             <div class="el-upload__text">拖拽文件到这里，或 <em>点击选择</em></div>
-            <template #tip><div class="el-upload__tip">支持 PDF、DOCX、TXT、MD 和常见图片，单个文件不超过 {{ uploadPolicy.max_upload_size_mb }} MB。</div></template>
+            <template #tip><div class="el-upload__tip">支持 PDF、DOCX、TXT、MD 和常见图片，单个文件不超过 {{ uploadPolicy.max_upload_size_mb }} MB，一批共 {{ uploadPolicy.max_upload_batch_mb }} MB。</div></template>
           </el-upload>
         </el-form-item>
         <details class="material-optional-fields">
@@ -489,7 +489,7 @@ const extractionEvidenceCardItems = computed(() => {
   return [...fields, ...tagFields]
 })
 const extractionEvidenceRevisionCount = computed(() => extractionEvidenceCardItems.value.filter((field) => field.revised).length)
-const uploadPolicy = ref({ max_upload_size_mb: 20, max_upload_files: 10, extensions: [] })
+const uploadPolicy = ref({ max_upload_size_mb: 20, max_upload_batch_mb: 40, max_upload_files: 10, extensions: [] })
 const form = reactive(emptyForm())
 const route = useRoute()
 const router = useRouter()
@@ -745,7 +745,21 @@ function handleActionQuery(action) {
   removeRouteQuery(['action']).catch((err) => ElMessage.error(err?.message || '无法清除资料操作参数'))
 }
 
-function openDetail(material) {
+async function readMaterialDetail(row) {
+  if (Object.hasOwn(row, 'extracted_text')) return row
+  try {
+    const detail = await materialsApi.get(row.id)
+    if (detail.navigation_key !== row.navigation_key) throw new Error('资料已变更，请刷新列表')
+    return detail
+  } catch (err) {
+    ElMessage.error(err.message || '读取资料失败')
+    return null
+  }
+}
+
+async function openDetail(material) {
+  material = await readMaterialDetail(material)
+  if (!material) return
   materialConflict.value = null
   detailMaterial.value = material
   detailDialogVisible.value = true
@@ -784,7 +798,7 @@ const extractionStatusLabels = { not_started: '未识别', ready: '待确认', n
 function extractionStatusLabel(status) { return extractionStatusLabels[status] || '状态待确认' }
 function extractionStatusType(status) { return { confirmed: 'success', ready: 'info', needs_review: 'warning', failed: 'danger' }[status] || 'info' }
 function hasSavedExtractionResult(material) {
-  return Boolean(material?.extraction_result) && !['not_started', 'failed'].includes(material?.extraction_status)
+  return ['ready', 'needs_review', 'confirmed'].includes(material?.extraction_status)
 }
 
 function extractionActionLabel(material) {
@@ -834,7 +848,9 @@ function materialLabel(material) {
   return material.display_name || material.original_filename
 }
 
-function openEdit(material) {
+async function openEdit(material) {
+  material = await readMaterialDetail(material)
+  if (!material) return
   const baseline = editBaseline(material)
   if (!baseline) {
     ElMessage.warning(preconditionMessage())
@@ -968,6 +984,10 @@ async function submitUpload() {
     ElMessage.warning('请先选择文件')
     return
   }
+  if (files.reduce((total, file) => total + file.size, 0) > uploadPolicy.value.max_upload_batch_mb * 1024 * 1024) {
+    ElMessage.warning(`一次上传总大小不能超过 ${uploadPolicy.value.max_upload_batch_mb} MB`)
+    return
+  }
   if (files.some((file) => !validateUploadFile(file))) return
   uploadError.value = ''
   uploading.value = true
@@ -1015,6 +1035,8 @@ async function retryMaterial(material) {
 }
 
 async function openExtraction(material) {
+  material = await readMaterialDetail(material)
+  if (!material) return
   if (!editBaseline(material)) {
     ElMessage.warning(preconditionMessage())
     return
@@ -1468,8 +1490,10 @@ async function viewLatestMaterial() {
   const id = materialConflict.value?.baseline?.id
   if (!id) return
   try {
-    const latest = await materialsApi.list()
-    const material = Array.isArray(latest) ? latest.find((item) => item.id === id) : null
+    const material = await materialsApi.get(id).catch((err) => {
+      if (err.status === 404) return null
+      throw err
+    })
     if (!material) {
       materialConflict.value = { ...materialConflict.value, state: 'missing', latestFields: [{ label: '最新状态', value: '这份资料已不存在，不能继续覆盖。' }] }
       ElMessage.warning('这份资料已不存在；你的修改仍保留。')

@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, defer, selectinload
 
 from app.database import get_db
 from app.models.course import Course
@@ -58,7 +58,7 @@ def get_dashboard(db: Session = Depends(get_db)) -> DashboardRead:
     overdue.sort(key=lambda task: (as_utc(task.due_at) if task.due_at else now, -task.priority, task.id))
     recent_materials = list(
         db.scalars(
-            select(Material).options(selectinload(Material.course)).order_by(Material.created_at.desc()).limit(5)
+            select(Material).options(selectinload(Material.course), defer(Material.extracted_text), defer(Material.extraction_result)).order_by(Material.created_at.desc()).limit(5)
         ).all()
     )
     if overdue:

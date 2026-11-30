@@ -4,6 +4,10 @@
 
 在线注册创建普通账号和独立的 SQLite 工作区。对外测试请注册单独的普通账号，实例管理员账号由运营者保管。已有实例的账号角色在升级时保留。
 
+生产模式通过独立进程解析文件和执行本地规则。每个 API 进程同时运行一个资料处理进程，最长 90 秒，Linux 地址空间上限为 1.5 GiB。默认单文件上限为 20 MiB、整批为 40 MiB。每个工作区最多保存 2000 份资料；资料文件和内容合计默认 512 MiB，独立 SQLite 数据库也有 512 MiB 的增长上限。可分别设置 `MAX_UPLOAD_BATCH_MB`、`MATERIAL_QUOTA_MB` 和 `WORKSPACE_DB_LIMIT_MB`。
+
+Compose 升级时，`data-permissions` 先将已有应用数据卷的目录及普通文件交给 API 用户（UID/GID 10001），然后启动只读根文件系统的 API。systemd 部署使用自身的服务配置，Compose 设置仅作用于通过本模板启动的实例。
+
 ## 服务器要求
 
 - Linux 服务器（Ubuntu 22.04/24.04 均可）

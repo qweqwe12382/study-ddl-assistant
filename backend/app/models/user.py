@@ -11,6 +11,13 @@ from app.auth_database import AuthBase
 from app.time import utc_now
 
 
+class RequestBudget(AuthBase):
+    __tablename__ = "request_budgets"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[int] = mapped_column(Integer, index=True)
+    used: Mapped[int] = mapped_column(Integer)
+
+
 class User(AuthBase):
     __tablename__ = "users"
 

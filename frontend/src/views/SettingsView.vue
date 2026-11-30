@@ -134,11 +134,11 @@
         <div class="card-heading"><h2 id="settings-system-notes-heading">使用说明</h2></div>
         <div class="settings-note">
            <p><strong>已启用：</strong>课程、资料、截止任务和可编辑复习计划。</p>
-           <p><strong>本地测试：</strong>可以使用下方按钮清空全部业务数据，从头开始测试。</p>
+           <p v-if="showDevTools"><strong>本地测试：</strong>可以使用下方按钮清空全部业务数据，从头开始测试。</p>
            <p><strong>数据空间：</strong>课程、资料、任务与计划按当前登录账号隔离。</p>
            <p><strong>提醒：</strong>复习计划按本地规则生成，建议根据实际进度手动调整。</p>
         </div>
-        <div class="reset-zone">
+        <div v-if="showDevTools" class="reset-zone">
           <div>
             <h3>测试数据重置</h3>
              <p>清空课程、资料、截止任务、复习计划和上传文件，仅保留数据库结构。</p>
@@ -323,6 +323,7 @@
 </template>
 
 <script setup>
+const showDevTools = import.meta.env.DEV
 import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElSkeleton } from 'element-plus'
@@ -953,7 +954,7 @@ async function saveCourse() {
 
 async function removeCourse(course) {
   try {
-    await ElMessageBox.confirm(`删除课程可能同时删除关联资料和任务，确定删除“${course.name}”吗？`, '删除课程', { type: 'warning' })
+    await ElMessageBox.confirm(`删除课程会同时删除该课程的资料、上传文件、任务、复习计划、课表和考试，确定删除“${course.name}”吗？`, '删除课程', { type: 'warning' })
     await coursesApi.remove(course.id)
     ElMessage.success('课程已删除')
     await loadCourses()

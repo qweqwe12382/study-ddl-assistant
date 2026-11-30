@@ -101,7 +101,7 @@ Pop-Location
 ### 课表、考试与 Android
 
 - 课表支持第 1—30 周、单双周、教师、教室和备注；考试支持时间、考场、座位和倒计时。
-- iCalendar 导入和南京理工大学教务接入均先预览，再由用户选择同步；学校凭据只在一次本机请求和短时验证码会话中使用，不保存到数据库。
+- 托管版通过 iCalendar 文件预览和同步课表，无需学校密码。个人本地部署可设置 `LOCAL_NJUST_ENABLED=true` 启用旧教务接口。后端用明文 HTTP 表单登录学校，学校接口须支持 POST。生产模式始终关闭教务凭证入口。
 - Android 是 Kotlin + Jetpack Compose 原生客户端，读取同一 FastAPI 工作区，详见 [`android/README.md`](android/README.md)。
 
 ## ⚙️ 配置

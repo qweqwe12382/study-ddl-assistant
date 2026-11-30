@@ -136,6 +136,7 @@ class ExamRead(ExamBase):
 
 
 class AcademicCalendarOverview(BaseModel):
+    njust_credentials_enabled: bool = False
     week: int = Field(ge=1, le=30)
     class_sessions: list[ClassSessionRead]
     exams: list[ExamRead]

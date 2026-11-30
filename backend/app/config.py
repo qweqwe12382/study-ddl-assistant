@@ -9,6 +9,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 
+MAX_TEXT_CHARS = 1_000_000
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
@@ -46,6 +48,10 @@ class Settings:
     upload_dir: Path = _resolve_path(os.getenv("UPLOAD_DIR", "data/uploads"))
     max_upload_size_mb: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "20"))
     max_upload_files: int = int(os.getenv("MAX_UPLOAD_FILES", "10"))
+    workspace_db_limit_mb: int = int(os.getenv("WORKSPACE_DB_LIMIT_MB", "512"))
+    material_quota_mb: int = int(os.getenv("MATERIAL_QUOTA_MB", "512"))
+    max_upload_batch_mb: int = int(os.getenv("MAX_UPLOAD_BATCH_MB", "40"))
+    local_njust_enabled: bool = os.getenv("LOCAL_NJUST_ENABLED", "false").lower() == "true"
     llm_base_url: str = os.getenv("LLM_BASE_URL", "")
     llm_api_key: str = os.getenv("LLM_API_KEY", "")
     llm_model: str = os.getenv("LLM_MODEL", "")
@@ -56,6 +62,10 @@ class Settings:
     cors_origins: tuple[str, ...] = _parse_origins(
         os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
     )
+
+    @property
+    def allow_njust_credentials(self) -> bool:
+        return self.app_env.lower() in {"development", "test"} and self.local_njust_enabled
 
 
 settings = Settings()

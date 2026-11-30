@@ -51,3 +51,12 @@ export function statusType(status) {
     canceled: 'info',
   }[status] || 'info'
 }
+
+export function examDateParts(value) {
+  const date = new Date(value)
+  return {
+    month: new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'short' }).format(date),
+    day: new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', day: '2-digit' }).format(date),
+    weekday: new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', weekday: 'short' }).format(date),
+  }
+}

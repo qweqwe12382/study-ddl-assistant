@@ -121,7 +121,7 @@ class NjustSessionStore:
         # establishes the 8080 portal session, and the 9080 schedule endpoints
         # would answer with the login page. Keep the portal path as fallback
         # for networks where 9080 is unreachable.
-        for strategy in ("direct_get", "portal_post"):
+        for strategy in ("direct_post", "portal_post"):
             session = self._new_http_session()
             try:
                 content, content_type = self._captcha_payload(self._captcha_response(session, strategy))
@@ -211,15 +211,17 @@ def fetch_njust_pages(
                 },
                 headers={"Referer": NJUST_PORTAL_INIT_URL},
                 timeout=(4, 10),
-                allow_redirects=True,
+                allow_redirects=False,
             )
         else:
-            login = session.get(
+            login = session.post(
                 NJUST_DIRECT_LOGIN_URL,
-                params={"method": "verify", "USERNAME": username, "PASSWORD": password, "RANDOMCODE": captcha},
+                data={"method": "verify", "USERNAME": username, "PASSWORD": password, "RANDOMCODE": captcha},
                 timeout=(4, 10),
                 allow_redirects=False,
             )
+        if login.status_code in (405, 307, 308):
+            raise NjustAcademicError("NJUST_LOGIN_UNSUPPORTED", "学校登录接口未接受表单，请改用教务日历文件导入")
         if login.status_code != 302:
             body = _safe_remote_text(login)
             if not any(marker in body for marker in ("退出", "欢迎", "个人信息", "个人中心", "理论课表", "main.jsp", "logout")):

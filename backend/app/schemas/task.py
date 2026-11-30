@@ -42,6 +42,9 @@ class TaskBase(BaseModel):
 
 
 class TaskCreate(TaskBase):
+    description: str | None = Field(default=None, max_length=8000)
+    source_quote: str | None = Field(default=None, max_length=8000)
+
     @field_validator("due_at")
     @classmethod
     def normalize_due_at(cls, value: datetime | None) -> datetime | None:
@@ -55,7 +58,7 @@ class TaskUpdate(BaseModel):
     material_id: int | None = None
     name: str | None = Field(default=None, min_length=1, max_length=200)
     task_type: str | None = Field(default=None, max_length=50)
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=8000)
     due_at: datetime | None = None
     priority: int | None = Field(default=None, ge=1, le=5)
     estimated_minutes: int | None = Field(default=None, ge=15, le=10080)
@@ -63,7 +66,7 @@ class TaskUpdate(BaseModel):
     status: TaskStatus | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
     need_review: bool | None = None
-    source_quote: str | None = None
+    source_quote: str | None = Field(default=None, max_length=8000)
 
     @field_validator("due_at")
     @classmethod
