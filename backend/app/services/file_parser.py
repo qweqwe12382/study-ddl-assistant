@@ -256,7 +256,9 @@ def _ocr_engine():
     try:
         from rapidocr_onnxruntime import RapidOCR
 
-        return RapidOCR()
+        # Bound the detector's longest edge. Scaling the shortest edge up makes
+        # ordinary wide screenshots unnecessarily expensive on small servers.
+        return RapidOCR(det_model_path=None, det_limit_type="max", det_limit_side_len=960)
     except Exception as exc:
         raise FileProcessingError("OCR_UNAVAILABLE", "OCR 服务未能启动，请改用文本文件或手动录入") from exc
 
