@@ -516,4 +516,4 @@ def _impact_summary(*, task: Task, direction: str, day_shift: int | None, before
         return f"{lead}，{risk_change}，图中日期的超载合计增加 {overload_delta} 分钟。"
     if overload_delta < 0:
         return f"{lead}，{risk_change}，图中日期的超载合计减少 {abs(overload_delta)} 分钟。"
-    return f"{lead}，{risk_change}，当前没有新增可确认的逐日超载分钟数。"
+    return f"{lead}，{risk_change}，图中日期已估算的超载总时长不变。"

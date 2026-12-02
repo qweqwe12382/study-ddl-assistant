@@ -182,12 +182,12 @@
             <span>已排 {{ item.scheduled_minutes }} 分钟 · 未排 {{ item.unscheduled_minutes }} 分钟 · {{ unscheduledReasonLabel(item.reason) }}</span>
           </div>
           <el-button
-            v-if="canOpenUnscheduledSource(item)"
+            v-if="canOpenPlanSource(item)"
             link
             type="primary"
-            :loading="unscheduledNavigationLoading === unscheduledSourceKey(item)"
-            :disabled="Boolean(unscheduledNavigationLoading)"
-            @click="openUnscheduledSource(item)"
+            :loading="sourceNavigationLoading === planSourceKey(item)"
+            :disabled="Boolean(sourceNavigationLoading)"
+            @click="openPlanSource(item)"
           >查看{{ item.source_type === 'task' ? '任务' : '资料' }}</el-button>
         </li>
       </ul>
@@ -285,7 +285,20 @@
             </template>
           </el-table-column>
           <el-table-column v-if="isDetailedView" label="来源" min-width="150">
-            <template #default="{ row }"><span class="row-meta">{{ sourceLabel(row) }}</span></template>
+            <template #default="{ row }">
+              <span class="row-meta">{{ sourceLabel(row) }}</span>
+              <div class="plan-source-actions">
+                <el-button
+                  v-for="source in planItemSources(row)"
+                  :key="planSourceKey(source)"
+                  link
+                  type="primary"
+                  :loading="sourceNavigationLoading === planSourceKey(source)"
+                  :disabled="Boolean(sourceNavigationLoading)"
+                  @click="openPlanSource(source)"
+                >查看{{ source.source_type === 'task' ? '任务' : '资料' }} #{{ source.source_id }}</el-button>
+              </div>
+            </template>
           </el-table-column>
         </el-table>
       </div>
@@ -382,7 +395,7 @@ const routePlanError = ref('')
 const pageRoot = ref(null)
 const weekBoardRef = ref(null)
 const detailFocusItemId = ref('')
-const unscheduledNavigationLoading = ref('')
+const sourceNavigationLoading = ref('')
 const persistedPlanItems = ref([])
 const calibration = ref(normalizeCalibration({}))
 const calibrationResetKeys = new Map()
@@ -1061,24 +1074,30 @@ function unscheduledReasonLabel(reason) {
   })[reason] || '未能排入'
 }
 
-function unscheduledSourceKey(item) {
+function planItemSources(item) {
+  const materialSources = (item.source_material_refs || []).map((source) => ({ ...source, source_type: 'material' }))
+  const taskSources = (item.source_task_refs || []).map((source) => ({ ...source, source_type: 'task' }))
+  return [...materialSources, ...taskSources].filter(canOpenPlanSource)
+}
+
+function planSourceKey(item) {
   return `${item?.source_type || ''}:${item?.source_id || ''}:${item?.navigation_key || ''}`
 }
 
-function canOpenUnscheduledSource(item) {
+function canOpenPlanSource(item) {
   return ['task', 'material'].includes(item?.source_type)
     && positiveMaterialId(item?.source_id) !== null
     && Boolean(navigationKey(item?.navigation_key))
 }
 
-async function openUnscheduledSource(item) {
-  if (!canOpenUnscheduledSource(item) || unscheduledNavigationLoading.value) return
+async function openPlanSource(item) {
+  if (!canOpenPlanSource(item) || sourceNavigationLoading.value) return
   const sourceRef = {
     source_type: item.source_type,
     source_id: String(item.source_id),
     navigation_key: item.navigation_key,
   }
-  unscheduledNavigationLoading.value = unscheduledSourceKey(item)
+  sourceNavigationLoading.value = planSourceKey(item)
   try {
     const resolved = await agentApi.resolveSourceRefs([sourceRef])
     const target = validatedSourceNavigationTarget(resolved, sourceRef)
@@ -1090,7 +1109,7 @@ async function openUnscheduledSource(item) {
   } catch (err) {
     ElMessage.error(err?.message || '来源入口暂时无法解析，请稍后重试。')
   } finally {
-    unscheduledNavigationLoading.value = ''
+    sourceNavigationLoading.value = ''
   }
 }
 
@@ -1423,6 +1442,9 @@ onMounted(loadData)
 .summary-progress :deep(.el-progress-bar__outer) { background: #e5ede8; }
 .summary-progress :deep(.el-progress-bar__inner) { background: var(--ledger-indigo); }
 .plan-warnings { display: grid; gap: 8px; padding: 16px 22px 0; }
+.plan-source-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.plan-source-actions .el-button { min-height: 32px; margin: 0; }
+@media (pointer: coarse) { .plan-source-actions .el-button { min-height: 44px; } }
 .plan-warnings-concise { padding-top: 12px; }
 .plan-warnings-concise :deep(.el-alert) { align-items: flex-start; }
 .plan-warnings :deep(.el-alert__title) { overflow-wrap: anywhere; white-space: normal; }

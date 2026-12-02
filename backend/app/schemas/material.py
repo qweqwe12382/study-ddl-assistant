@@ -71,5 +71,6 @@ class MaterialSearchRead(MaterialRow):
     has_extracted_text: bool
     """Material row with optional evidence for a keyword match."""
 
+    text_preview: str | None = None
     matched_fields: list[str] = Field(default_factory=list)
     match_snippets: list[str] = Field(default_factory=list)

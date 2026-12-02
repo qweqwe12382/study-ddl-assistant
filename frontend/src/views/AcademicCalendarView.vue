@@ -18,22 +18,13 @@
 
     <NoticeScheduleReview v-if="scheduleRead && route.query.action === 'notice'" @exam="openNoticeExam" />
 
-    <div v-if="!courses.length && !loading && !error" class="course-gate" role="status">
-      <div class="course-gate-mark" aria-hidden="true">课</div>
-      <div>
-        <strong>把课表放进来，就能查看一周安排</strong>
-        <p>导入时自动建立课程；手动添加时，直接填写课程名称即可。</p>
-      </div>
-      <el-button type="primary" @click="integrationDialogVisible = true">导入课表与考试</el-button>
-    </div>
-
     <div v-if="error" class="calendar-error" role="alert">
       <span>{{ error }}</span>
       <button type="button" @click="loadPage">重新读取</button>
     </div>
 
-    <template v-if="courses.length">
-      <section v-if="semesterCurrentWeek && selectedWeek === semesterCurrentWeek" class="today-ribbon" aria-labelledby="today-ribbon-title">
+    <template v-if="courses.length || !loading && !error">
+      <section v-if="courses.length && semesterCurrentWeek && selectedWeek === semesterCurrentWeek" class="today-ribbon" aria-labelledby="today-ribbon-title">
         <div class="today-stamp">
           <span>{{ todayLabel.month }}</span>
           <strong>{{ todayLabel.day }}</strong>
@@ -51,7 +42,7 @@
         </div>
       </section>
 
-      <div class="semester-week-bar" role="status">
+      <div v-if="courses.length" class="semester-week-bar" role="status">
         <template v-if="semesterCurrentWeek">
           <span>本学期第 <strong>{{ semesterCurrentWeek }}</strong> 周</span>
           <button v-if="selectedWeek !== semesterCurrentWeek" type="button" @click="jumpToCurrentWeek">跳到本周</button>
@@ -70,10 +61,10 @@
         </div>
       </div>
 
-      <section class="schedule-ledger" aria-labelledby="schedule-title">
-        <header class="ledger-header">
+      <section class="schedule-ledger" aria-label="课表">
+        <header v-if="courses.length" class="ledger-header">
           <div>
-            <h2 id="schedule-title">第 {{ selectedWeek }} 周课表</h2>
+            <h2>第 {{ selectedWeek }} 周课表</h2>
             <p>按周查看单双周课程，点击课程即可编辑。</p>
           </div>
           <div class="week-switcher" aria-label="切换课表周次">
@@ -86,7 +77,14 @@
           </div>
         </header>
 
-        <div class="desktop-week-board" :style="boardStyle" :aria-label="`第 ${selectedWeek} 周课程网格，左列为上课时间，按星期分列`">
+        <div v-if="!loading && !error && !classSessions.length" class="empty-week">
+          <p role="status">{{ courses.length ? `第 ${selectedWeek} 周还没有课` : '还没有课表，导入时会自动建立课程。' }}</p>
+          <div class="empty-week-actions">
+            <el-button type="primary" @click="integrationDialogVisible = true">导入课表</el-button>
+            <el-button @click="openClassDialog()">添加上课时间</el-button>
+          </div>
+        </div>
+        <div v-if="classSessions.length" class="desktop-week-board" :style="boardStyle" :aria-label="`第 ${selectedWeek} 周课程网格，左列为上课时间，按星期分列`">
           <div class="grid-corner" aria-hidden="true"><span>节次</span></div>
           <header
             v-for="day in weekdays"
@@ -95,7 +93,7 @@
             :class="{ 'is-today': day.value === todayWeekday && selectedWeek === semesterCurrentWeek }"
           >
             <strong :id="`weekday-${day.value}`">{{ day.label.replace('星期', '周') }}</strong>
-            <small>{{ day.value === todayWeekday && selectedWeek === semesterCurrentWeek ? '今天' : `${sessionsFor(day.value).length} 节` }}</small>
+            <small v-if="day.value === todayWeekday && selectedWeek === semesterCurrentWeek">今天</small>
           </header>
           <template v-for="tick in sectionTicks" :key="tick.label">
             <div class="grid-tick" :style="{ gridRow: `${tick.row} / span ${tick.span}` }">
@@ -130,7 +128,7 @@
           <div v-if="nowLine" class="grid-now" :style="{ gridRow: `${nowLine.row} / span 1` }" aria-hidden="true"></div>
         </div>
 
-        <div class="mobile-week-board">
+        <div v-if="classSessions.length" class="mobile-week-board">
           <div class="mobile-day-tabs" role="tablist" aria-label="选择星期">
             <button
               v-for="day in weekdays"
@@ -179,7 +177,7 @@
         </div>
       </section>
 
-      <section class="exam-ledger" aria-labelledby="exam-title">
+      <section v-if="courses.length" class="exam-ledger" aria-labelledby="exam-title">
         <header class="exam-header">
           <div>
             <h2 id="exam-title">考试安排</h2>
@@ -288,7 +286,7 @@ const savedWeek = Number.parseInt(window.localStorage.getItem('study-academic-we
 const selectedWeek = ref(Number.isInteger(savedWeek) && savedWeek >= 1 && savedWeek <= 30 ? savedWeek : 1)
 const activeWeekday = ref(todayWeekday)
 const includePastExams = ref(false)
-const loading = ref(false)
+const loading = ref(true)
 const saving = ref(false)
 const deleting = ref(false)
 const error = ref('')
@@ -725,18 +723,13 @@ onMounted(async () => {
 .calendar-kicker, .section-eyebrow, .today-stamp, .exam-date-block, .week-switcher { font-family: inherit; font-variant-numeric: tabular-nums; }
 .calendar-intro h1 { font-family: inherit; font-size: clamp(24px, 2.3vw, 30px); font-weight: 700; letter-spacing: 0; }
 .calendar-kicker, .section-eyebrow { color: var(--ledger-muted); font-size: 12px; font-weight: 700; letter-spacing: 0; }
-.course-gate, .calendar-error { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; padding: 18px; background: var(--ledger-paper); border: 1px solid var(--ledger-line); border-radius: 6px; }
+.calendar-error { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; padding: 18px; background: var(--ledger-paper); border: 1px solid var(--ledger-line); border-radius: 6px; }
 .semester-week-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -6px 0 16px; padding: 10px 14px; background: #f1f7f3; border: 1px solid #c8ddd1; border-radius: 6px; color: var(--ledger-muted); font-size: 12.5px; }
 .semester-week-bar strong { color: var(--calendar-blue); }
 .semester-week-bar button { min-height: 36px; padding: 0 12px; color: var(--calendar-blue); background: #fff; border: 1px solid #c8ddd1; border-radius: 4px; font-weight: 700; cursor: pointer; }
 .semester-week-bar button:hover { border-color: var(--calendar-blue); }
 .semester-start-setter { display: inline-flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 .semester-start-setter :deep(.el-date-editor) { width: 156px; max-width: 100%; }
-.course-gate-mark { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; color: #fff; background: var(--calendar-blue); border-radius: 4px; font-weight: 800; }
-.course-gate > div:nth-child(2) { min-width: 0; flex: 1; }
-.course-gate strong { font-size: 15px; }
-.course-gate p { margin: 5px 0 0; color: var(--ledger-muted); font-size: 13px; line-height: 1.55; }
-.course-gate a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--ledger-line); border-radius: 4px; font-size: 13px; font-weight: 700; }
 .calendar-error { justify-content: space-between; color: #9f3c3c; border-color: #e2b8b8; background: #fff8f7; }
 .calendar-error button { min-height: 40px; padding: 0 12px; color: #923737; background: #fff; border: 1px solid #d9a7a7; border-radius: 4px; cursor: pointer; }
 .today-ribbon { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(220px, .42fr); align-items: stretch; margin-bottom: 18px; overflow: hidden; background: #f1f7f3; border: 1px solid var(--ledger-line); border-radius: 12px; }
@@ -753,13 +746,17 @@ onMounted(async () => {
 .nearest-exam small { color: var(--ledger-muted); line-height: 1.45; }
 .nearest-exam.is-empty { background: #f5f8f7; }
 .schedule-ledger, .exam-ledger { margin-bottom: 18px; background: var(--ledger-paper); border: 1px solid var(--ledger-line); border-radius: 12px; }
+.empty-week { display: grid; justify-items: center; gap: 14px; padding: 32px 16px; border-top: 1px solid var(--ledger-line); text-align: center; }
+.empty-week p { margin: 0; color: var(--ledger-muted); font-size: 14px; }
+.empty-week-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.empty-week-actions .el-button { min-height: 44px; margin: 0; }
 .ledger-header, .exam-header { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 20px 22px; border-bottom: 1px solid var(--ledger-line); }
 .ledger-header h2, .exam-header h2 { margin: 5px 0 0; font-family: inherit; font-size: 16px; font-weight: 700; }
 .ledger-header p, .exam-header p { margin: 5px 0 0; color: var(--ledger-muted); font-size: 12px; line-height: 1.5; }
 .week-switcher { display: grid; grid-template-columns: 44px 66px 44px; gap: 6px; }
 .week-switcher :deep(.el-input-number) { width: 100%; min-width: 0; }
 .week-switcher button { min-height: 44px; color: var(--ledger-ink); background: #fff; border: 1px solid var(--ledger-line); border-radius: 4px; cursor: pointer; }
-.week-switcher button:disabled { color: #a4adba; background: #f5f8f7; cursor: not-allowed; }
+.week-switcher button:disabled { color: var(--ledger-muted); background: var(--el-border-color-lighter); border-color: var(--el-border-color-lighter); cursor: not-allowed; }
 .week-switcher :deep(.el-input__wrapper) { min-height: 44px; padding: 0 8px; }
 .desktop-week-board { position: relative; display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); min-width: 0; overflow: hidden; }
 .grid-corner { display: grid; place-items: center; background: #f5f8f7; border-bottom: 1px solid var(--ledger-line); border-right: 1px solid var(--ledger-line); }
@@ -770,9 +767,9 @@ onMounted(async () => {
 .grid-day-head small { flex: none; color: var(--ledger-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .grid-day-head.is-today { background: var(--calendar-mint); }
 .grid-day-head.is-today strong, .grid-day-head.is-today small { color: #23503c; }
-.grid-tick { grid-column: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; color: var(--ledger-muted); background: var(--ledger-paper); border-top: 1px solid #e7ecf1; border-right: 1px solid var(--ledger-line); font-size: 10px; }
+.grid-tick { grid-column: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; color: var(--ledger-muted); background: var(--ledger-paper); border-top: 1px solid var(--ledger-line); border-right: 1px solid var(--ledger-line); font-size: 12px; }
 .grid-tick time { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.grid-separator { grid-column: 2 / -1; border-top: 1px solid #e7ecf1; pointer-events: none; }
+.grid-separator { grid-column: 2 / -1; border-top: 1px solid var(--ledger-line); pointer-events: none; }
 .grid-day-add { position: relative; z-index: 0; min-width: 0; padding: 0; background: transparent; border: 0; border-right: 1px solid #eef1f5; cursor: pointer; }
 .grid-day-add.is-last { border-right: 0; }
 .grid-day-add:hover { background: #f8faf9; }

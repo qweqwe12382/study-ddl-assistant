@@ -6,7 +6,7 @@ import logging
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import LargeBinary, cast, func, select
+from sqlalchemy import LargeBinary, case, cast, func, select
 from sqlalchemy.orm import Session, defer
 
 from app.auth_database import get_auth_db
@@ -174,7 +174,10 @@ def list_materials(
     tag: str | None = Query(default=None, max_length=50),
     db: Session = Depends(get_db),
 ) -> list[MaterialSearchRead]:
-    statement = select(Material).order_by(Material.created_at.desc())
+    text_preview = case(
+        (Material.display_name.is_not(None) & (Material.file_type == "txt"), func.substr(Material.extracted_text, 1, 121)),
+    )
+    statement = select(Material, text_preview).order_by(Material.created_at.desc())
     if course_id is not None:
         statement = statement.where(Material.course_id == course_id)
     if material_type:
@@ -185,15 +188,18 @@ def list_materials(
     statement = statement.options(defer(Material.extraction_result))
     if not keyword:
         statement = statement.options(defer(Material.extracted_text))
-    materials = db.scalars(statement.execution_options(yield_per=8))
+    materials = db.execute(statement.execution_options(yield_per=8))
     normalized_tag = tag.strip().casefold() if tag else None
     results: list[MaterialSearchRead] = []
-    for material in materials:
+    for material, preview in materials:
         if normalized_tag and not any(normalized_tag == item.casefold() for item in (material.tags or [])):
             continue
         result = _search_material(material, keyword)
         if keyword and not result.matched_fields:
             continue
+        if preview:
+            first_line = next((line.strip() for line in preview.splitlines() if line.strip()), "")
+            result.text_preview = (first_line[:120].rstrip() + "…" if len(first_line) > 120 else first_line) or None
         results.append(result)
     return results
 
@@ -325,7 +331,7 @@ def upload_materials(
                 course_name = confirmed_course.name if confirmed_course else (material.extraction_result or {}).get("course_name")
                 date_label = reference_time.astimezone(LOCAL_TIMEZONE)
                 kind = "复习安排" if material_type == "复习安排" else "课程通知"
-                dated_title = f"{kind} · {date_label.month}/{date_label.day}"
+                dated_title = f"{kind} · {date_label.month}月{date_label.day}日"
                 if course_name:
                     dated_title = f"{course_name[:11]} · {dated_title}"
                 material.display_name = (notice_title or "").strip() or dated_title

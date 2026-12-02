@@ -28,7 +28,7 @@
           <div class="inbox-item-main">
             <div class="inbox-item-heading">
               <h3>{{ displayFilename(material) }}</h3>
-              <span class="file-type">{{ displayFileType(material) }}</span>
+              <span class="file-type">{{ material.display_name && material.file_type === 'txt' ? '文字' : displayFileType(material) }}</span>
             </div>
             <dl class="material-meta">
               <div>
@@ -91,6 +91,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { compactSourceLabel } from '../utils/format'
 
 const props = defineProps({
   state: {
@@ -188,10 +189,7 @@ const stateDescription = computed(() => ({
 }[viewState.value]))
 
 function displayFilename(material) {
-  if (material?.display_name) return material.display_name
-  return typeof material?.original_filename === 'string' && material.original_filename.trim()
-    ? material.original_filename
-    : '未命名资料'
+  return compactSourceLabel(material?.display_name || material?.original_filename) || '未命名资料'
 }
 
 function displayFileType(material) {
@@ -207,8 +205,10 @@ function displayMaterialType(material) {
 }
 
 function firstSnippet(material) {
-  if (!Array.isArray(material?.match_snippets)) return ''
-  return material.match_snippets.find((snippet) => typeof snippet === 'string' && snippet.trim()) || ''
+  const matched = Array.isArray(material.match_snippets)
+    ? material.match_snippets.find((snippet) => typeof snippet === 'string' && snippet.trim())
+    : ''
+  return matched || material.text_preview || ''
 }
 
 function processingLabel(status) {
@@ -314,13 +314,13 @@ function runPrimaryAction(material) {
 .inbox-item.is-focused { background: #f1f7f3; border-color: color-mix(in srgb, var(--ledger-indigo) 55%, transparent); box-shadow: inset 3px 0 0 var(--inbox-indigo); }
 .inbox-item-main { min-width: 0; }
 .inbox-item-heading { align-items: flex-start; flex-wrap: wrap; gap: 8px; }
-.inbox-item-heading h3 { flex: 1 1 160px; min-width: 0; margin: 0; color: #2e3b54; font-size: 14px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; word-break: break-word; }
+.inbox-item-heading h3 { flex: 1 1 160px; min-width: 0; margin: 0; overflow: hidden; color: var(--ledger-ink); font-size: 14px; font-weight: 700; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
 .file-type { flex: 0 1 auto; max-width: 100%; padding: 3px 6px; color: var(--inbox-muted); background: #f3f6fa; border: 1px solid #e1e6ed; border-radius: 3px; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
 .material-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; min-width: 0; margin: 9px 0 0; }
 .material-meta div { min-width: 0; }
 .material-meta dt { color: var(--inbox-muted); font-size: 12px; line-height: 1.4; }
 .material-meta dd { min-width: 0; margin: 2px 0 0; color: var(--inbox-ink); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; word-break: break-word; }
-.material-snippet { margin: 9px 0 0; padding-left: 8px; color: #52617a; border-left: 2px solid #c8ddd1; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; }
+.material-snippet { margin: 9px 0 0; overflow: hidden; color: var(--ledger-muted); font-size: 13px; line-height: 1.55; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-item-side { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 12px; min-width: 0; }
 .status-list { flex-wrap: wrap; align-items: flex-start; gap: 6px; }
 .status-chip { max-width: 100%; padding: 4px 7px; color: #43516b; border: 1px solid var(--inbox-line); border-radius: 4px; font-size: 12px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }

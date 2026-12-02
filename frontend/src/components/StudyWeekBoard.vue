@@ -39,29 +39,29 @@
         <section v-if="nextAction" class="next-action" aria-labelledby="next-action-heading">
           <div class="section-heading">
             <p>下一步</p>
-            <span>{{ dateKindLabel(nextAction) }}</span>
+            <span :class="{ 'overdue-pill': dateKind(nextAction) === 'overdue' }">{{ nextActionStatus }}</span>
           </div>
           <article
             :ref="(element) => setItemRef(nextAction?.id, element)"
             class="next-card"
-            :class="`is-${dateKind(nextAction)}`"
             :data-study-item-id="nextAction.id"
             :aria-current="nextAction.id === focusedItemId ? 'true' : undefined"
             :tabindex="nextAction.id === focusedItemId ? -1 : undefined"
           >
             <div class="next-copy">
-              <h3 id="next-action-heading">{{ nextAction.title || '未命名复习项' }}</h3>
-              <p class="item-meta">{{ formatDate(nextAction.date) }} <span v-if="nextAction.phase">· {{ nextAction.phase }}</span><span v-if="minutesLabel(nextAction)"> · {{ minutesLabel(nextAction) }}</span></p>
-              <p v-if="nextAction.content" class="item-content">{{ nextAction.content }}</p>
+              <h3 id="next-action-heading">{{ itemTitle(nextAction) }}</h3>
+              <p class="item-meta"><span v-if="dateKind(nextAction) !== 'overdue'">{{ formatDate(nextAction.date) }} · </span>{{ minutesLabel(nextAction) || '时长待定' }}</p>
+              <button v-if="hasSources(nextAction)" type="button" class="source-details" @click="emit('open-details', nextAction)">查看来源</button>
+              <p v-else-if="nextAction.content" class="item-content">{{ nextAction.content }}</p>
             </div>
             <button
               type="button"
               class="complete-button"
               :disabled="saving"
-              :aria-label="saving ? `正在保存“${nextAction.title || '未命名复习项'}”` : `标记“${nextAction.title || '未命名复习项'}”为已完成`"
+              :aria-label="saving ? `正在保存“${itemTitle(nextAction)}”` : `标记“${itemTitle(nextAction)}”为已完成`"
               @click="emit('complete', nextAction)"
             >
-              {{ saving ? '正在保存…' : '标为已完成' }}
+              {{ saving ? '正在保存…' : '完成' }}
             </button>
           </article>
         </section>
@@ -84,11 +84,11 @@
                 <div class="date-stamp"><span>{{ dayLabel(item.date) }}</span><strong>{{ shortDate(item.date) }}</strong></div>
                 <div class="schedule-copy">
                   <div class="schedule-topline"><span>{{ dateKindLabel(item) }}</span><span v-if="item.phase">{{ item.phase }}</span></div>
-                  <h3>{{ item.title || '未命名复习项' }}</h3>
-                  <p v-if="item.content" class="item-content">{{ item.content }}</p>
+                  <h3>{{ itemTitle(item) }}</h3>
+                  <p v-if="item.content && !hasSources(item)" class="item-content">{{ item.content }}</p>
                   <p class="item-meta"><span v-if="minutesLabel(item)">{{ minutesLabel(item) }}</span><span v-if="statusLabel(item.status)"> · {{ statusLabel(item.status) }}</span></p>
                 </div>
-                <button type="button" class="detail-button" :aria-label="`查看“${item.title || '未命名复习项'}”详情`" @click="emit('open-details', item)">查看详情</button>
+                <button type="button" class="detail-button" :aria-label="`查看“${itemTitle(item)}”详情`" @click="emit('open-details', item)">查看详情</button>
               </article>
             </li>
           </ol>
@@ -103,6 +103,7 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
+import { compactSourceLabel } from '../utils/format'
 import { localReferenceDateTime } from '../utils/pasteNotice.js'
 
 const props = defineProps({
@@ -135,6 +136,9 @@ const nextAction = computed(() => {
   const pending = eligibleItems.value.filter((item) => item.status !== 'completed')
   return [...pending].sort(compareNextActions)[0] || null
 })
+const nextActionStatus = computed(() => dateKind(nextAction.value) === 'overdue'
+  ? `已延期 · 原定 ${formatDate(nextAction.value.date)}`
+  : dateKindLabel(nextAction.value))
 
 const displayItems = computed(() => {
   const requiredIds = [nextAction.value?.id, props.focusedItemId].filter(Boolean)
@@ -230,6 +234,15 @@ function minutesLabel(item) {
   return Number.isFinite(Number(item?.minutes)) && Number(item.minutes) > 0 ? `${item.minutes} 分钟` : ''
 }
 
+function hasSources(item) {
+  return Boolean(item.source_material_ids?.length || item.source_task_ids?.length
+    || item.source_material_refs?.length || item.source_task_refs?.length)
+}
+
+function itemTitle(item) {
+  return (hasSources(item) ? compactSourceLabel(item.title) : item.title) || '未命名复习项'
+}
+
 function setItemRef(id, element) {
   if (!id) return
   if (element) itemElements.value[id] = element
@@ -270,16 +283,17 @@ defineExpose({ focusItem })
 .next-action, .week-schedule { margin-top: 20px; }
 .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
 .section-heading > span { color: var(--ledger-muted); font-size: 12px; line-height: 1.5; }
-.next-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 15px; align-items: stretch; min-width: 0; padding: 15px; background: #f1f7f3; border: 1px solid #c8ddd1; border-left: 3px solid var(--ledger-indigo); }
-.next-card.is-overdue { background: #fff5f4; border-color: #ebc5c3; border-left-color: var(--ledger-coral); }
+.section-heading > .overdue-pill { padding: 3px 8px; color: var(--ledger-coral-text); background: var(--ledger-coral-soft); border-radius: 999px; font-weight: 600; }
+.next-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 15px; align-items: stretch; min-width: 0; padding: 15px; background: var(--ledger-paper); border: 1px solid var(--ledger-line); }
 .next-copy, .schedule-copy { min-width: 0; }
 .next-copy h3, .schedule-copy h3 { margin: 0; color: var(--ledger-ink); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
 .item-meta { margin: 5px 0 0; color: var(--ledger-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .item-content { margin: 7px 0 0; color: #43516b; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.source-details { min-height: 32px; padding: 4px 0; color: var(--ledger-link); background: transparent; border: 0; font-weight: 600; font-size: 13px; cursor: pointer; }
+.source-details:hover { text-decoration: underline; }
 .complete-button, .detail-button { min-height: 44px; border-radius: 4px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .complete-button { align-self: center; padding: 9px 15px; color: #ffffff; background: var(--ledger-indigo); border: 1px solid var(--ledger-indigo); }
-.next-card.is-overdue .complete-button { background: var(--ledger-coral); border-color: var(--ledger-coral); }
-.complete-button:disabled { cursor: wait; opacity: .65; }
+.complete-button:disabled { color: var(--ledger-muted); background: var(--el-border-color-lighter); border-color: var(--el-border-color-lighter); cursor: wait; }
 .schedule-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .schedule-card { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 13px; align-items: center; min-width: 0; padding: 12px; background: #ffffff; border: 0; border-bottom: 1px solid var(--ledger-line); border-left: 3px solid #aeb8c8; scroll-margin-block: 18px; }
 .schedule-card.is-overdue { border-left-color: var(--ledger-coral); }
@@ -298,6 +312,7 @@ defineExpose({ focusItem })
 .complete-button:hover:not(:disabled), .detail-button:hover { filter: brightness(.96); }
 .complete-button:focus-visible, .detail-button:focus-visible { outline: 3px solid color-mix(in srgb, var(--ledger-indigo) 42%, transparent); outline-offset: 3px; }
 @keyframes loading-slide { 50% { transform: scaleX(.45); opacity: .55; } }
+@media (pointer: coarse) { .source-details { min-height: 44px; } }
 @media (max-width: 560px) { .study-week-board { padding: 0; } .board-header { flex-direction: column; } .plan-facts { justify-content: flex-start; } .next-card { grid-template-columns: minmax(0, 1fr); gap: 12px; } .complete-button { grid-column: 1; width: 100%; } .schedule-card { grid-template-columns: 52px minmax(0, 1fr); gap: 10px; } .detail-button { grid-column: 2; width: 100%; } .progress-band { grid-template-columns: auto minmax(0, 1fr); } .progress-percent { grid-column: 2; text-align: right; } }
 @media (max-height: 480px) and (orientation: landscape) { .study-week-board { padding: 0; } .board-header { padding-bottom: 11px; } .next-action, .week-schedule { margin-top: 14px; } }
 @media (prefers-reduced-motion: reduce) { .progress-track span, .loading-rule { transition: none; animation: none; } }

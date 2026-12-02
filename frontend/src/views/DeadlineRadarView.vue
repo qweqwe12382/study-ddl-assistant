@@ -100,12 +100,15 @@
               <div class="deadline-shift">
                 <div>
                   <span>原截止</span>
-                  <time>{{ formatRadarDate(preview.task.current_due_at) }}</time>
+                  <time v-if="preview.task.current_due_at" :datetime="preview.task.current_due_at">{{ formatRadarDate(preview.task.current_due_at) }}</time>
+                  <span v-else>尚未设置</span>
                 </div>
                 <span class="deadline-shift__arrow" aria-hidden="true">→</span>
-                <div :class="{ 'is-cancel': preview.intent === 'cancel' }">
+                <div class="deadline-shift__new" :class="[`is-${preview.impact.direction}`, { 'is-urgent': deadlineUrgency }]">
                   <span>{{ preview.intent === 'cancel' ? '通知结果' : '新截止' }}</span>
-                  <time>{{ preview.intent === 'cancel' ? '任务取消' : formatRadarDate(preview.task.proposed_due_at) }}</time>
+                  <strong v-if="preview.intent === 'cancel'">任务取消</strong>
+                  <time v-else :datetime="preview.task.proposed_due_at">{{ formatRadarDate(preview.task.proposed_due_at) }}</time>
+                  <span v-if="deadlineUrgency" class="deadline-shift__urgency">{{ deadlineUrgency }}</span>
                 </div>
               </div>
             </div>
@@ -122,12 +125,13 @@
                 <span><i class="is-after"></i>变更后</span>
                 <span><i class="is-capacity"></i>当日容量</span>
               </div>
-              <div class="pressure-days" aria-label="原截止和新截止期间的任务压力对比">
+              <div class="pressure-days" role="region" aria-label="原截止和新截止期间的任务压力对比" tabindex="0">
                 <div
                   v-for="day in preview.pressure_days"
                   :key="day.local_date"
                   class="pressure-day"
                   :class="{ 'is-affected': day.affected, 'is-overloaded': day.after_overload_minutes > 0 }"
+                  role="group"
                   :aria-label="pressureAriaLabel(day)"
                 >
                   <span class="pressure-day__date">{{ shortDate(day.local_date) }}</span>
@@ -156,7 +160,7 @@
                 我已核对通知证据与目标任务
               </el-checkbox>
               <el-button
-                type="danger"
+                type="primary"
                 :loading="applyLoading"
                 :disabled="!confirmed || Boolean(executionResult)"
                 @click="applyChange"
@@ -217,6 +221,12 @@ const previewLoading = ref(false)
 const applyLoading = ref(false)
 const radarError = ref('')
 const preview = ref(null)
+const deadlineUrgency = computed(() => {
+  if (!preview.value?.task.proposed_due_at) return ''
+  const hours = (Date.parse(preview.value.task.proposed_due_at) - Date.parse(preview.value.generated_at)) / 3_600_000
+  if (hours <= 0) return '已逾期'
+  return hours < 24 ? '24 小时内截止' : ''
+})
 const pressureHasEstimates = computed(() => preview.value?.pressure_days?.some(day =>
   day.before_task_count > (day.before_unestimated_count || 0)
   || day.after_task_count > (day.after_unestimated_count || 0)))
@@ -396,9 +406,7 @@ function basisLabel(key) {
 .radar-page {
   --radar-ink: var(--ledger-ink);
   --radar-blue: var(--ledger-indigo);
-  --radar-red: #b64d42;
   --radar-green: #327864;
-  --radar-amber: #b7791f;
   --radar-paper: var(--ledger-paper);
   min-width: 0;
   color: var(--radar-ink);
@@ -406,7 +414,6 @@ function basisLabel(key) {
 
 .radar-hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
 .radar-hero__copy { max-width: 760px; min-width: 0; }
-.radar-hero__signal { margin: 0 0 8px; color: var(--radar-red); font-size: 13px; font-weight: 750; letter-spacing: 0; }
 .radar-hero h1 { margin: 0; font-size: 28px; font-weight: 650; line-height: 1.4; }
 .radar-hero__lede { max-width: 730px; margin: 9px 0 0; color: var(--ledger-muted); font-size: 14px; line-height: 1.75; }
 .radar-back { align-self: start; justify-self: end; min-height: 44px; padding: 11px 15px; color: var(--ledger-ink); border-bottom: 1px solid #c5d7ce; font-size: 14px; font-weight: 650; }
@@ -429,54 +436,56 @@ function basisLabel(key) {
 .radar-empty { margin-top: 18px; padding: 14px; color: var(--ledger-muted); background: var(--ledger-canvas); border-radius: 8px; font-size: 13px; line-height: 1.7; }
 .radar-empty p { margin: 0; }
 .radar-empty a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
-.radar-error { display: flex; align-items: center; gap: 10px; margin-top: 15px; padding: 12px 14px; color: #862f29; background: #fff3f1; border-left: 3px solid var(--radar-red); font-size: 13px; line-height: 1.55; }
+.radar-error { display: flex; align-items: center; gap: 10px; margin-top: 15px; padding: 12px 14px; color: var(--ledger-amber-text); background: var(--ledger-amber-soft); border-left: 1px solid var(--ledger-amber); font-size: 13px; line-height: 1.55; }
 .radar-error span { min-width: 0; overflow-wrap: anywhere; }
 
 .radar-result { margin-top: 22px; padding: 24px; background: #f5f8f7; border: 1px solid var(--ledger-line); border-radius: 6px; scroll-margin-top: 18px; }
-.radar-direction { flex: 0 0 auto; padding: 6px 10px; color: var(--radar-red); border: 1px solid #deb0aa; background: #fff8f5; border-radius: 3px; font-family: inherit; font-size: 13px; font-weight: 800; }
-.radar-direction.is-later, .radar-direction.is-new_deadline { color: var(--radar-blue); border-color: #c8ddd1; background: #f1f7f3; }
-.radar-direction.is-removed { color: var(--ledger-muted); border-color: #cbd1da; background: #f9fafb; }
+.radar-direction { flex: 0 0 auto; padding: 6px 10px; color: var(--ledger-muted); border: 1px solid var(--ledger-line); background: var(--ledger-paper); border-radius: 3px; font-family: inherit; font-size: 13px; font-weight: 800; }
+.radar-direction.is-later, .radar-direction.is-new_deadline { color: var(--ledger-primary); background: var(--ledger-soft); }
+.radar-direction.is-earlier { color: var(--ledger-amber-text); background: var(--ledger-amber-soft); }
 .radar-track { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin: 22px 0 0; padding: 0; list-style: none; }
 .radar-station { position: relative; min-width: 0; padding: 28px 16px 18px; background: var(--radar-paper); border-top: 3px solid var(--radar-blue); border-right: 1px solid var(--ledger-line); border-bottom: 1px solid var(--ledger-line); }
 .radar-station:first-child { border-left: 1px solid var(--ledger-line); }
 .radar-station::before { content: ""; position: absolute; z-index: 1; top: -7px; left: 16px; width: 11px; height: 11px; background: var(--radar-paper); border: 2px solid var(--radar-blue); border-radius: 50%; }
-.radar-station--confirm { border-top-color: var(--radar-red); }
-.radar-station--confirm::before { border-color: var(--radar-red); }
-.radar-station__number { position: absolute; top: 5px; right: 12px; color: #c5d7ce; font-family: inherit; font-size: 19px; font-weight: 800; }
+.radar-station__number { position: absolute; top: 5px; right: 12px; color: var(--ledger-muted); font-family: inherit; font-size: 19px; font-weight: 800; }
 .radar-station__body { display: grid; align-content: start; gap: 9px; min-width: 0; }
 .radar-station__label { color: var(--ledger-muted); font-size: 11px; font-weight: 800; letter-spacing: 0; }
 .radar-station__body > strong { min-width: 0; color: var(--radar-ink); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .radar-station blockquote { max-height: 128px; margin: 0; padding: 9px 0 9px 11px; overflow: auto; color: var(--ledger-muted); border-left: 2px solid #c5d7ce; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
-.radar-warning { margin: 0; color: var(--radar-amber); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.radar-warning { margin: 0; color: var(--ledger-amber-text); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .radar-task-name { min-height: 43px; }
 .deadline-shift { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; }
-.deadline-shift > div { display: grid; gap: 4px; min-width: 0; padding: 8px; background: #f5f8f7; border-bottom: 2px solid #c5d7ce; }
-.deadline-shift > div:last-child { background: #fff1ed; border-color: var(--radar-red); }
-.deadline-shift > div:last-child.is-cancel { background: #f5f8f7; border-color: #c5d7ce; }
-.deadline-shift span { color: var(--ledger-muted); font-size: 10px; }
-.deadline-shift time { color: var(--radar-ink); font-family: inherit; font-size: 12px; font-weight: 750; line-height: 1.35; }
-.deadline-shift__arrow { color: var(--radar-red) !important; font-size: 17px !important; font-weight: 800; }
+.deadline-shift > div { display: grid; gap: 4px; min-width: 0; padding: 8px; color: var(--ledger-muted); background: var(--ledger-canvas); border: 1px solid var(--ledger-line); }
+.deadline-shift > div:first-child time { text-decoration: line-through; }
+.deadline-shift > .deadline-shift__new { color: var(--ledger-primary); background: var(--ledger-soft); }
+.deadline-shift > .is-earlier { color: var(--ledger-amber-text); background: var(--ledger-amber-soft); }
+.deadline-shift > .is-removed { color: var(--ledger-muted); background: var(--ledger-canvas); }
+.deadline-shift > .is-urgent { color: var(--ledger-coral-text); background: var(--ledger-coral-soft); }
+.deadline-shift > div > span { font-size: 12px; }
+.deadline-shift time, .deadline-shift strong { font-size: 13px; font-weight: 700; line-height: 1.4; }
+.deadline-shift__urgency { font-weight: 700; }
+.deadline-shift__arrow { color: var(--ledger-muted); font-size: 17px; font-weight: 700; }
 
 .pressure-legend { display: flex; flex-wrap: wrap; gap: 9px; color: var(--ledger-muted); font-size: 10px; }
 .pressure-legend span { display: inline-flex; align-items: center; gap: 4px; }
-.pressure-legend i { display: inline-block; width: 13px; height: 3px; background: #a7afbd; }
-.pressure-legend .is-after { background: var(--radar-red); }
-.pressure-legend .is-capacity { height: 9px; width: 1px; background: var(--radar-amber); }
-.pressure-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(59px, 1fr)); gap: 5px; min-width: 0; }
+.pressure-legend i { display: inline-block; width: 13px; height: 3px; background: var(--ledger-muted); }
+.pressure-legend .is-after { background: var(--ledger-primary); }
+.pressure-legend .is-capacity { height: 9px; width: 1px; background: var(--ledger-amber); }
+.pressure-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(76px, 1fr); gap: 5px; min-width: 0; overflow-x: auto; padding-bottom: 6px; }
+.pressure-days:focus-visible { outline-offset: 2px; }
 .pressure-day { min-width: 0; padding: 7px 5px 6px; background: #f5f8f7; border-bottom: 2px solid transparent; }
-.pressure-day.is-affected { background: #fff8f2; border-color: var(--radar-amber); }
-.pressure-day.is-overloaded { background: #fff0ed; border-color: var(--radar-red); }
-.pressure-day__date { display: block; min-height: 29px; color: #657083; font-size: 11px; line-height: 1.35; }
+.pressure-day.is-affected { background: var(--ledger-soft); border-color: var(--ledger-primary); }
+.pressure-day.is-overloaded { background: var(--ledger-amber-soft); border-color: var(--ledger-amber); }
+.pressure-day__date { display: block; min-height: 29px; color: var(--ledger-muted); font-size: 12px; line-height: 1.35; }
 .pressure-day__plot { position: relative; height: 24px; margin: 4px 0 5px; overflow: hidden; background: #edf0f4; }
-.pressure-day__capacity { position: absolute; z-index: 3; top: 0; width: 1px; height: 100%; background: var(--radar-amber); }
+.pressure-day__capacity { position: absolute; z-index: 3; top: 0; width: 1px; height: 100%; background: var(--ledger-amber); }
 .pressure-bar { position: absolute; left: 0; height: 6px; min-width: 0; transition: width .42s ease; }
-.pressure-bar--before { top: 5px; background: #a7afbd; }
-.pressure-bar--after { bottom: 5px; background: var(--radar-red); }
+.pressure-bar--before { top: 5px; background: var(--ledger-muted); }
+.pressure-bar--after { bottom: 5px; background: var(--ledger-primary); }
 .pressure-day > strong { display: block; color: var(--radar-ink); font-family: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
-.pressure-day > strong small { font-size: 8px; font-weight: 600; }
-.pressure-day__overload, .pressure-day__changed, .pressure-day__quiet { display: block; margin-top: 2px; color: var(--radar-red); font-size: 9px; font-weight: 750; }
-.pressure-day__changed { color: var(--radar-amber); }
-.pressure-day__quiet { color: #a5adba; }
+.pressure-day > strong small { font-size: inherit; font-weight: 600; }
+.pressure-day__overload, .pressure-day__changed, .pressure-day__quiet { display: block; margin-top: 2px; color: var(--ledger-muted); font-size: 12px; }
+.pressure-day__overload { color: var(--ledger-amber-text); font-weight: 700; }
 .radar-station--confirm p { margin: 0; color: var(--ledger-muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .radar-station--confirm :deep(.el-checkbox) { height: auto; align-items: flex-start; white-space: normal; }
 .radar-station--confirm :deep(.el-checkbox__label) { color: var(--ledger-muted); font-size: 12px; line-height: 1.5; white-space: normal; }
@@ -503,7 +512,6 @@ function basisLabel(key) {
   .radar-track { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--ledger-line); }
   .radar-station--pressure, .radar-station--confirm { grid-column: 1 / -1; }
   .radar-station { border: 0; border-top: 3px solid var(--radar-blue); }
-  .radar-station--confirm { border-top-color: var(--radar-red); }
 }
 
 @media (max-width: 760px) {

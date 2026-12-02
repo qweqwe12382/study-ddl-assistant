@@ -170,12 +170,12 @@
                   type="button"
                   class="task-table-source-action"
                   :disabled="isMaterialNavigationLoading(row)"
-                  :aria-label="`${isMaterialNavigationLoading(row) ? '正在打开资料' : '打开资料'}：${taskSourceContext(row).label}`"
+                  :aria-label="`${isMaterialNavigationLoading(row) ? '正在打开资料' : '打开资料'}：${compactSourceLabel(taskSourceContext(row).label)}`"
                   @click="openMaterialSource(row)"
                 >
-                  {{ isMaterialNavigationLoading(row) ? '正在打开…' : taskSourceContext(row).label }}
+                  {{ isMaterialNavigationLoading(row) ? '正在打开…' : compactSourceLabel(taskSourceContext(row).label) }}
                 </button>
-                <span v-else class="task-table-source muted">{{ taskSourceContext(row).state === 'deleted' ? `已删除：${taskSourceContext(row).label}` : taskSourceContext(row).state === 'identity_missing' ? `身份待确认：${taskSourceContext(row).label}` : '未关联资料' }}</span>
+                <span v-else class="task-table-source muted">{{ taskSourceContext(row).state === 'deleted' ? `已删除：${compactSourceLabel(taskSourceContext(row).label)}` : taskSourceContext(row).state === 'identity_missing' ? `身份待确认：${compactSourceLabel(taskSourceContext(row).label)}` : '未关联资料' }}</span>
               </div>
             </template>
           </el-table-column>
@@ -386,7 +386,7 @@ const calendarExportVisible = ref(false)
 import { useViewMode } from '../composables/useViewMode'
 import { downloadFile } from '../utils/download'
 import { localReferenceDateTime, validLocalReferenceDateTime } from '../utils/pasteNotice'
-import { formatDateTime, isOverdue, statusLabel, statusType } from '../utils/format'
+import { compactSourceLabel, formatDateTime, isOverdue, statusLabel, statusType } from '../utils/format'
 import BeijingDatePicker from '../components/BeijingDatePicker.vue'
 import { navigationKey, navigationSourceCacheKey, validatedMaterialTarget } from '../utils/materialSourceNavigation'
 import { editBaseline, editRequestConfig, isEditConflict, isEntityGone, preconditionMessage } from '../utils/editPrecondition'
@@ -421,6 +421,7 @@ const taskConflictMessage = computed(() => taskConflict.value?.state === 'missin
     : '本次未覆盖新内容，当前草稿仍保留。先查看最新内容，再决定是否放弃这次修改。')
 const courses = ref([])
 const materials = ref([])
+const materialsById = computed(() => new Map(materials.value.map((material) => [material.id, material])))
 const tasks = ref([])
 const taskDataState = ref('pending')
 const form = reactive(emptyForm())
@@ -664,7 +665,9 @@ function taskSourceContext(task) {
   const materialKey = navigationKey(task?.material_navigation_key)
   const liveLabel = typeof task?.source_material_name === 'string' ? task.source_material_name.trim() : ''
   if (materialId !== null && materialKey) {
-    return { state: 'available', material_id: materialId, navigation_key: materialKey, label: liveLabel || '关联资料' }
+    const material = materialsById.value.get(materialId)
+    const displayName = material?.navigation_key === materialKey ? material.display_name : null
+    return { state: 'available', material_id: materialId, navigation_key: materialKey, label: displayName || liveLabel || '关联资料' }
   }
 
   const historicalLabel = liveLabel

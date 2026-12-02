@@ -11,6 +11,13 @@ export function formatDateTime(value) {
   }).format(date)
 }
 
+export function compactSourceLabel(value) {
+  const firstLine = String(value ?? '').trim().split(/\r?\n/, 1)[0]
+  const characters = Array.from(firstLine)
+  const limit = 42
+  return characters.length > limit ? `${characters.slice(0, limit).join('').trimEnd()}…` : firstLine
+}
+
 export function formatDate(value) {
   if (!value) return '未设置'
   const date = new Date(value)

@@ -71,12 +71,12 @@
                       type="button"
                       class="task-agenda__source-action"
                       :disabled="materialBusy(task)"
-                      :aria-label="`${materialBusy(task) ? '正在打开资料' : '打开资料'}：${task.sourceContext.label}`"
+                      :aria-label="`${materialBusy(task) ? '正在打开资料' : '打开资料'}：${compactSourceLabel(task.sourceContext.label)}`"
                       @click="emit('open-material', task.source)"
                     >
-                      {{ materialBusy(task) ? '正在打开…' : `来源：${task.sourceContext.label}` }}
+                      {{ materialBusy(task) ? '正在打开…' : `来源：${compactSourceLabel(task.sourceContext.label)}` }}
                     </button>
-                    <span v-else class="task-agenda__source-copy">{{ task.sourceContext.title }}{{ task.sourceContext.label ? `：${task.sourceContext.label}` : '' }}</span>
+                    <span v-else class="task-agenda__source-copy">{{ task.sourceContext.title }}{{ task.sourceContext.label ? `：${compactSourceLabel(task.sourceContext.label)}` : '' }}</span>
                   </div>
 
                   <div class="task-agenda__actions" role="group" :aria-label="`任务操作：${task.name}`">
@@ -138,6 +138,7 @@ import { computed } from 'vue'
 import { Check } from '@element-plus/icons-vue'
 import CourseLabel from './CourseLabel.vue'
 import { focusTaskTarget } from '../utils/dailyWorkflow'
+import { compactSourceLabel } from '../utils/format'
 
 const DAY = 24 * 60 * 60 * 1000
 const MAX_DIRECT_ITEMS = 12

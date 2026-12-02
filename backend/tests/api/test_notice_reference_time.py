@@ -58,14 +58,18 @@ def test_mixed_notice_extracts_three_separate_candidates_without_writing_records
 
 @pytest.mark.parametrize("title", ["", "数据结构上课 9:00"])
 def test_pasted_notice_keeps_title_and_body_separate(client, isolated_upload_dir, title):
-    notice = "【数据结构】周六上午9:00到教室。"
+    first_line = "【数据结构】周六上午9:00到教室。"
+    notice = f"{first_line}\n请携带实验报告。"
     response = _upload(client, "2026-11-26T09:45:00", notice, pasted_notice="true", notice_title=title)
     assert response.status_code == 201, response.text
     material = response.json()[0]
-    assert material["display_name"] == (title or "数据结构 · 课程通知 · 11/26")
+    assert material["display_name"] == (title or "数据结构 · 课程通知 · 11月26日")
     assert material["original_filename"] == "课程通知.txt"
     assert material["extracted_text"] == notice
     assert client.get(f'/api/materials/{material["id"]}/file').content.decode() == notice
+    row, = client.get("/api/materials").json()
+    assert row["text_preview"] == first_line
+    assert "extracted_text" not in row
 
 
 @pytest.mark.parametrize(("notice", "task_count", "exam_count"), [

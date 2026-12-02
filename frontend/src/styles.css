@@ -41,6 +41,7 @@
   --el-color-success: #357862;
   --el-color-warning: var(--ledger-amber-text);
   --el-color-danger: var(--ledger-coral);
+  --el-color-info: var(--ledger-muted);
   --el-bg-color: var(--ledger-paper);
   --el-bg-color-page: var(--ledger-canvas);
   --el-fill-color-blank: var(--ledger-paper);
@@ -52,6 +53,7 @@
   --el-text-color-primary: var(--ledger-ink);
   --el-text-color-regular: #4c6158;
   --el-text-color-secondary: var(--ledger-muted);
+  --el-text-color-placeholder: var(--ledger-muted);
   --el-border-radius-base: 8px;
   --el-font-family: var(--font-ui);
 }
@@ -134,6 +136,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
 .page-actions .el-button + .el-button, .toolbar-actions .el-button + .el-button { margin-left: 0; }
 .el-button { border-radius: 6px; font-family: var(--font-ui); font-weight: 600; }
 .el-button--primary { box-shadow: none; }
+.el-button.is-disabled {
+  --el-button-disabled-bg-color: var(--el-border-color-lighter);
+  --el-button-disabled-border-color: var(--el-border-color-lighter);
+  --el-button-disabled-text-color: var(--ledger-muted);
+}
 
 .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
 .stat-card, .content-card, .table-card { overflow: hidden; background: var(--ledger-paper) !important; border: 1px solid var(--ledger-line) !important; border-radius: var(--ledger-radius) !important; box-shadow: var(--ledger-shadow) !important; }
