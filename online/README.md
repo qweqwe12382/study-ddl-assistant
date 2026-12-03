@@ -17,20 +17,10 @@ Compose 升级时，`data-permissions` 先将已有应用数据卷的目录及�
 
 ## 首次部署
 
-先为 `xuebanguanjia.cc.cd` 添加指向 `203.0.113.10` 的 A 记录。在 Windows 的项目根目录执行以下命令，脚本通过 SSH 从 GitHub 拉取代码并启动 Docker Compose。
-
-```powershell
-.\online\deploy.ps1
-```
-
-默认连接 `operator@203.0.113.10`，部署目录为服务器上的 `~/apps/study-example`。应用只在服务器的 `127.0.0.1:18080` 上提供 HTTP。用服务器已有的反向代理为 `xuebanguanjia.cc.cd` 新增 HTTPS 站点，将整个域名转发到 `http://127.0.0.1:18080`。反向代理若在独立容器中，需要先配置该容器到应用的网络连接。配置完成后访问 `https://xuebanguanjia.cc.cd/` 和 `/api/health`。如果 `18080` 已被占用，脚本可通过 `-LocalPort` 改用其他端口。
-
-如果服务器的 80/443 端口可用于本项目，可以用 `.\online\deploy.ps1 -DirectHttps` 让项目内的 Caddy 直接提供 HTTPS。
-
-在服务器上取得项目代码后执行：
+登录服务器并进入仓库根目录。使用运营人员保存的主机地址、SSH 账号和检出目录。仓库中的配置示例使用保留的示例域名。部署值填在本机环境或未跟踪的配置中。
 
 ```bash
-cd huatai_proj/online
+cd online
 cp .env.example .env
 ```
 
@@ -72,9 +62,12 @@ docker run --rm \
 
 ## 更新在线版
 
+从服务器上的仓库根目录执行：
+
+从服务器上的仓库根目录执行：
+
 ```bash
-cd huatai_proj
-git pull
+git pull --ff-only
 cd online
 docker compose up -d --build
 ```
